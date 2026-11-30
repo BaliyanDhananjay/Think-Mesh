@@ -6,6 +6,7 @@ from app.tools.search.base import ProviderError
 from app.tools.search.crossref import CrossrefProvider
 from app.tools.search.openalex import OpenAlexProvider
 from app.tools.search.web_search import WebSearchProvider
+from app.tools.search.wikipedia import WikipediaProvider
 
 pytestmark = pytest.mark.anyio
 
@@ -33,6 +34,34 @@ async def test_tavily_uses_bearer_auth_and_never_treats_snippets_as_documents():
     assert result.snippet == "Discovery only"
     assert result.author is None and result.publication_date is None
     assert "extracted_content" not in result.model_dump()
+
+
+async def test_wikipedia_returns_article_urls_without_a_key_and_skips_bad_rows():
+    def handler(request):
+        assert request.url.params["srsearch"] == "merge sort stability"
+        assert "ThinkMesh" in request.headers["User-Agent"]
+        return httpx.Response(
+            200,
+            json={
+                "query": {
+                    "search": [
+                        {"title": "Merge sort", "snippet": "<span>discovery only</span>"},
+                        {"snippet": "no title"},
+                        {"title": "Stable sort (computing)"},
+                    ]
+                }
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = WikipediaProvider(client, Settings(_env_file=None))
+        results = await provider.search("merge sort stability")
+    assert [item.url for item in results] == [
+        "https://en.wikipedia.org/wiki/Merge_sort",
+        "https://en.wikipedia.org/wiki/Stable_sort_%28computing%29",
+    ]
+    assert {item.source_type for item in results} == {"web"}
+    assert all(item.snippet is None for item in results)
 
 
 async def test_missing_tavily_key_does_not_make_a_network_request():

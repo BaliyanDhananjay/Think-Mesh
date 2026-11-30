@@ -51,7 +51,7 @@ async def configured_runner(
             settings.llm_max_output_tokens,
             settings.llm_retry_attempts,
         )
-        names = ["openalex", "crossref"]
+        names = ["wikipedia", "openalex", "crossref"]
         if settings.tavily_api_key.get_secret_value():
             names.insert(1, "tavily")
         searchers = create_search_providers(names, search_client, settings)

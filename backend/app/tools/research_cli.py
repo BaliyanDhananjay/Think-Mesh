@@ -39,7 +39,7 @@ def main() -> None:
     parser.add_argument(
         "--providers",
         nargs="+",
-        choices=["crossref", "openalex", "tavily"],
+        choices=["crossref", "openalex", "tavily", "wikipedia"],
         default=["crossref", "openalex"],
     )
     parser.add_argument("--max-sources", type=int, default=3, choices=range(1, 51), metavar="1-50")
