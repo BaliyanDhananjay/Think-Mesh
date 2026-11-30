@@ -168,12 +168,10 @@ class OpenAICompatibleProvider(LLMProvider):
                     raise LLMError("llm_unauthorized")
                 if not response.is_success:
                     logger.warning(
-                        "llm.rejected",
-                        extra={
-                            "provider": self.name,
-                            "status_code": response.status_code,
-                            "reason": _provider_reason(response),
-                        },
+                        "llm.rejected status=%s reason=%s",
+                        response.status_code,
+                        _provider_reason(response),
+                        extra={"provider": self.name, "status_code": response.status_code},
                     )
                     raise LLMError("llm_request_rejected")
                 try:

@@ -26,7 +26,6 @@ class JsonFormatter(logging.Formatter):
             "prompt_tokens",
             "completion_tokens",
             "error_code",
-            "reason",
         ):
             value = getattr(record, field, None)
             if value is not None:

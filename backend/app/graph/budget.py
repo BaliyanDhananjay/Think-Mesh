@@ -54,14 +54,18 @@ class BudgetedProvider(LLMProvider):
         if output_limit < 256:
             raise LLMError("workflow_token_budget_exhausted")
         reserved = input_estimate + output_limit
-        ledger.charged += reserved * self.transport_attempts
-        response = await self.provider.chat(
-            messages, response_schema=response_schema, max_output_tokens=output_limit
-        )
+        before = ledger.charged
+        # Hold the worst case while the request may still be retried, then settle to what was spent.
+        ledger.charged = before + reserved * self.transport_attempts
+        try:
+            response = await self.provider.chat(
+                messages, response_schema=response_schema, max_output_tokens=output_limit
+            )
+        except BaseException:
+            ledger.charged = before + reserved
+            raise
         ledger.usage = ledger.usage + response.usage
-        if response.usage.total_tokens > 0:
-            # Keep reservations for retries whose provider usage was not reported.
-            ledger.charged += response.usage.total_tokens - reserved
+        ledger.charged = before + (response.usage.total_tokens or reserved)
         if ledger.charged > ledger.limit:
             raise LLMError("workflow_token_budget_exhausted")
         return response
