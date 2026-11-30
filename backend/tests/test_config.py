@@ -27,3 +27,12 @@ def test_database_credentials_are_not_in_settings_repr():
         redis_url="redis://:private-password@localhost/0",
     )
     assert "private-password" not in repr(settings)
+
+
+def test_empty_environment_values_fall_back_to_defaults(monkeypatch):
+    for name in ("LLM_TIMEOUT_SECONDS", "LLM_TEMPERATURE", "LLM_STRUCTURED_MODE"):
+        monkeypatch.setenv(name, "")
+    settings = Settings(_env_file=None)
+    assert settings.llm_timeout_seconds == 60
+    assert settings.llm_temperature is None
+    assert settings.llm_structured_mode == "json_schema"

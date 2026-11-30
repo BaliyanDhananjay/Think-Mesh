@@ -121,6 +121,36 @@ async def test_cookies_are_not_forwarded_between_sites_sharing_an_ip():
         await fetcher.fetch("https://another.example.org/second")
 
 
+async def test_robots_redirect_to_another_host_is_followed_and_its_rules_apply():
+    def handler(request):
+        if request.url.path != "/robots.txt":
+            return httpx.Response(200, text="Original text", headers={"Content-Type": "text/plain"})
+        if request.headers["Host"] == "example.org":
+            return httpx.Response(301, headers={"Location": "https://www.example.org/robots.txt"})
+        return httpx.Response(200, text="User-agent: *\nDisallow: /private\n")
+
+    async with DocumentFetcher(
+        settings(), resolver=public_resolver(), transport=httpx.MockTransport(handler)
+    ) as fetcher:
+        assert (await fetcher.fetch("https://example.org/open")).text == "Original text"
+        with pytest.raises(RetrievalError, match="robots_denied"):
+            await fetcher.fetch("https://example.org/private/paper")
+
+
+@pytest.mark.parametrize(
+    "location", ["http://www.example.org/robots.txt", "http://127.0.0.1/robots.txt"]
+)
+async def test_unsafe_robots_redirects_are_refused(location):
+    def handler(request):
+        return httpx.Response(301, headers={"Location": location})
+
+    async with DocumentFetcher(
+        settings(), resolver=public_resolver(), transport=httpx.MockTransport(handler)
+    ) as fetcher:
+        with pytest.raises(RetrievalError):
+            await fetcher.fetch("https://example.org/paper")
+
+
 async def test_redirect_to_metadata_endpoint_is_blocked():
     def handler(request):
         if request.url.path == "/robots.txt":

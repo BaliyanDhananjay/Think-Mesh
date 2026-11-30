@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=(PROJECT_ROOT / ".env", PROJECT_ROOT / "backend" / ".env"),
         env_file_encoding="utf-8",
+        env_ignore_empty=True,
         extra="ignore",
     )
 
@@ -50,6 +51,8 @@ class Settings(BaseSettings):
     llm_output_cost_per_million: float | None = Field(default=None, ge=0)
 
     agent_timeout_seconds: float = Field(default=180, ge=1, le=1800)
+    research_stage_timeout_seconds: float = Field(default=300, ge=10, le=1200)
+    research_run_timeout_seconds: float = Field(default=1200, ge=60, le=3000)
     review_quality_threshold: float = Field(default=0.7, ge=0, le=1)
     evidence_chunk_chars: int = Field(default=6000, ge=1000, le=30000)
     evidence_max_chunks_per_source: int = Field(default=5, ge=1, le=20)

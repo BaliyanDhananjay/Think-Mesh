@@ -164,8 +164,9 @@ class DocumentFetcher:
                 redirected = httpx.URL(
                     normalize_url(urljoin(current, response.headers.get("location", "")))
                 )
-                if str(redirected.copy_with(path="/", query=None)) != origin:
-                    raise RetrievalError("robots_cross_origin_redirect", "blocked")
+                # RFC 9309 lets robots.txt redirect across hosts (doi.org -> www.doi.org).
+                if httpx.URL(current).scheme == "https" and redirected.scheme != "https":
+                    raise RetrievalError("robots_insecure_redirect", "blocked")
                 current = str(redirected)
                 continue
             if response.status == 404:

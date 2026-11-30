@@ -141,7 +141,13 @@ async def execute_job(engine: Engine, research_id: UUID, attempt: int) -> None:
                                 query=job.query,
                                 options=job.options,
                             )
-                            state = await runner.start(request, RunPolicy())
+                            state = await runner.start(
+                                request,
+                                RunPolicy(
+                                    stage_timeout_seconds=settings.research_stage_timeout_seconds,
+                                    run_timeout_seconds=settings.research_run_timeout_seconds,
+                                ),
+                            )
                 await asyncio.to_thread(
                     commit_snapshot, engine, research_id, attempt, state, final=True
                 )
@@ -161,8 +167,8 @@ async def execute_job(engine: Engine, research_id: UUID, attempt: int) -> None:
     autoretry_for=(OperationalError, PostgresOperationalError),
     retry_backoff=True,
     retry_kwargs={"max_retries": 5},
-    soft_time_limit=1260,
-    time_limit=1320,
+    soft_time_limit=3060,
+    time_limit=3120,
 )
 def execute_research(research_id: str, attempt: int) -> None:
     engine = create_database_engine(get_settings().database_url)

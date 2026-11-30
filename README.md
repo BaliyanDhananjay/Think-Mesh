@@ -219,6 +219,34 @@ Set these in your private root `.env` (never in frontend `VITE_` variables, neve
 | `LLM_TOKEN_LIMIT_PARAM` | `max_completion_tokens` (default) or `max_tokens` for servers that need the older name. |
 | `LLM_TEMPERATURE` | Optional; omitted unless set, because some reasoning models reject it. |
 | `LLM_INPUT_COST_PER_MILLION`, `LLM_OUTPUT_COST_PER_MILLION` | Optional USD rates; enable cost estimates. Without them cost is reported as unknown, not zero. |
+| `LLM_TIMEOUT_SECONDS`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_RETRY_ATTEMPTS` | Per-request timeout, output cap (a draft that exceeds it fails with `llm_output_truncated`), and retries. |
+| `AGENT_TIMEOUT_SECONDS`, `RESEARCH_STAGE_TIMEOUT_SECONDS`, `RESEARCH_RUN_TIMEOUT_SECONDS` | Per-agent, per-stage (default 300) and whole-run (default 1200, max 3000) deadlines. Raise them for slow local models. |
+
+### Free option: a local open-source model with Ollama
+
+No account, key, or per-call cost. Install [Ollama](https://ollama.com), then pull a model and give it a context window large enough for evidence prompts (Ollama's default of 2k tokens silently truncates):
+
+```powershell
+ollama pull qwen2.5:7b-instruct
+"FROM qwen2.5:7b-instruct`nPARAMETER num_ctx 16384`nPARAMETER temperature 0.2" | Set-Content Modelfile.local
+ollama create thinkmesh-qwen -f Modelfile.local
+```
+
+Then add to `.env` and run `docker compose up -d backend worker`:
+
+```text
+LLM_PROVIDER=openai_compatible
+LLM_BASE_URL=http://host.docker.internal:11434/v1
+LLM_MODEL=thinkmesh-qwen
+LLM_TOKEN_LIMIT_PARAM=max_tokens
+LLM_TIMEOUT_SECONDS=600
+LLM_MAX_OUTPUT_TOKENS=8192
+AGENT_TIMEOUT_SECONDS=900
+RESEARCH_STAGE_TIMEOUT_SECONDS=900
+RESEARCH_RUN_TIMEOUT_SECONDS=2400
+```
+
+A 7B model on a laptop GPU (6 GB) generates about 20 tokens per second, so a quick-depth question takes roughly 6 to 15 minutes. Report quality is lower than hosted frontier models; the integrity checks in [Evaluation](#evaluation) still apply to whatever it writes.
 
 After changing them run `docker compose up -d backend worker`. Check a real provider with `docker compose --profile test run --rm -e THINKMESH_PROVIDER_SMOKE=1 tests python -m pytest tests/test_llm_live.py -q -p no:cacheprovider`; these tests skip until a provider and model are configured and make billable requests.
 
