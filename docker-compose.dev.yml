@@ -1,0 +1,19 @@
+services:
+  backend:
+    command: ["sh", "-c", "alembic upgrade head && python -m app.graph.cli init && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --no-access-log"]
+    volumes:
+      - ./backend/app:/app/app:ro
+
+  worker:
+    volumes:
+      - ./backend/app:/app/app:ro
+
+  frontend:
+    build:
+      target: development
+    environment:
+      API_PROXY_TARGET: http://backend:8000
+    volumes:
+      - ./frontend/src:/app/src:ro
+      - ./frontend/public:/app/public:ro
+      - ./frontend/index.html:/app/index.html:ro

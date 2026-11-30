@@ -1,0 +1,8 @@
+.env*
+.tools
+node_modules
+dist
+coverage
+tests
+scripts
+*.log

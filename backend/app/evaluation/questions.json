@@ -1,0 +1,17 @@
+[
+  {
+    "id": "sorting-stability",
+    "query": "Compare the stability and performance of common sorting algorithms",
+    "options": { "depth": "quick" }
+  },
+  {
+    "id": "gnn-molecules",
+    "query": "How are graph neural networks used to represent molecules for property prediction?",
+    "options": { "depth": "quick", "source_preferences": ["academic"] }
+  },
+  {
+    "id": "postgres-isolation",
+    "query": "What do the PostgreSQL transaction isolation levels guarantee?",
+    "options": { "depth": "quick", "source_preferences": ["web"] }
+  }
+]

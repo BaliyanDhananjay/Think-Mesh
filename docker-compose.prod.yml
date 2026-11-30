@@ -1,0 +1,53 @@
+name: thinkmesh
+
+# Hardened settings for a deployed stack:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait
+# Terminate TLS in front of the frontend port (reverse proxy or load balancer) and set FRONTEND_URL
+# in .env to that public https origin.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-app-hardening: &app-hardening
+  logging: *logging
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  tmpfs: ["/tmp"]
+
+services:
+  postgres:
+    ports: !reset []
+    logging: *logging
+
+  redis:
+    ports: !reset []
+    logging: *logging
+
+  backend:
+    <<: *app-hardening
+    environment:
+      ENVIRONMENT: production
+    ports: !reset []
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1g }
+
+  worker:
+    <<: *app-hardening
+    environment:
+      ENVIRONMENT: production
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 2g }
+
+  frontend:
+    logging: *logging
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256m }
