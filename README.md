@@ -221,6 +221,7 @@ Set these in your private root `.env` (never in frontend `VITE_` variables, neve
 | `LLM_INPUT_COST_PER_MILLION`, `LLM_OUTPUT_COST_PER_MILLION` | Optional USD rates; enable cost estimates. Without them cost is reported as unknown, not zero. |
 | `LLM_TIMEOUT_SECONDS`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_RETRY_ATTEMPTS` | Per-request timeout, output cap (a draft that exceeds it fails with `llm_output_truncated`), and retries. |
 | `AGENT_TIMEOUT_SECONDS`, `RESEARCH_STAGE_TIMEOUT_SECONDS`, `RESEARCH_RUN_TIMEOUT_SECONDS` | Per-agent, per-stage (default 300) and whole-run (default 1200, max 3000) deadlines. Raise them for slow local models. |
+| `RESEARCH_MAX_TOKENS` | Run-wide token budget (default 160000). The budget reserves worst-case retry capacity per call, so a larger `LLM_MAX_OUTPUT_TOKENS` needs a larger budget. |
 
 ### Free option: a local open-source model with Ollama
 
@@ -244,6 +245,7 @@ LLM_MAX_OUTPUT_TOKENS=8192
 AGENT_TIMEOUT_SECONDS=900
 RESEARCH_STAGE_TIMEOUT_SECONDS=900
 RESEARCH_RUN_TIMEOUT_SECONDS=2400
+RESEARCH_MAX_TOKENS=1000000
 ```
 
 A 7B model on a laptop GPU (6 GB) generates about 20 tokens per second, so a quick-depth question takes roughly 6 to 15 minutes. Report quality is lower than hosted frontier models; the integrity checks in [Evaluation](#evaluation) still apply to whatever it writes.

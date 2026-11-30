@@ -144,6 +144,7 @@ async def execute_job(engine: Engine, research_id: UUID, attempt: int) -> None:
                             state = await runner.start(
                                 request,
                                 RunPolicy(
+                                    max_tokens=settings.research_max_tokens,
                                     stage_timeout_seconds=settings.research_stage_timeout_seconds,
                                     run_timeout_seconds=settings.research_run_timeout_seconds,
                                 ),
