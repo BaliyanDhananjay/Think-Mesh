@@ -4,7 +4,7 @@ An evidence-first autonomous multi-agent research system, built incrementally wi
 
 **Status: all eight phases are implemented.** ThinkMesh has authenticated background research jobs and a browser workspace for creation, history, live activity, sources, evidence, reports, downloads, and follow-up. Follow-up returns cited excerpts from saved research without making an LLM call. An evaluation tool checks report integrity, and a hardened production Compose override and CI workflow are included.
 
-**Not yet verified by us:** a live research run with a real model. No LLM key was available during development, so every path from submission to report was exercised with scripted model output against real PostgreSQL, Redis, Celery and the real API. Follow [Live Verification](#live-verification) once with your own key before relying on it.
+**Live run verified once, with caveats.** On 2026-11-30 the evaluation tool ran one question end to end (browser-independent, real API, worker, PostgreSQL and web retrieval) with Groq's free tier and the open-weight `openai/gpt-oss-120b`. It passed the integrity checks: 16 evidence passages verbatim from 4 sources, 13 citations all resolving to stored sources, no invented URLs. The workflow's own reviewer did **not** approve the report (quality 0.4, status `needs_human_review`), only about 17% of paragraphs carried a citation, and all evidence came from one domain. One question on one model is not a benchmark. See [Live Verification](#live-verification) to repeat it.
 
 ## Project Layout
 
@@ -347,7 +347,8 @@ The override and its hardening were started and checked locally (all services he
 
 ## Verification Status
 
-- Phases 7 and 8 (this release): 222 backend tests pass in Docker (7 opt-in live tests skipped), including a scripted worker run through the real API scored by the evaluation module. Ruff check and format check pass. The hardened Compose stack started healthy and served readiness through the proxy.
+- Phases 7 and 8: 230 backend tests pass in Docker (7 opt-in live tests skipped), including a scripted worker run through the real API scored by the evaluation module. Ruff check and format check pass. The hardened Compose stack started healthy and served readiness through the proxy.
+- Live run (2026-11-30): one `sorting-stability` question through Groq's free tier with `openai/gpt-oss-120b` took about 7 minutes, passed every integrity check, and ended `needs_human_review` after the maximum two revisions. The free plan's 8,000 tokens-per-minute limit paces runs; ThinkMesh waits for the provider's `Retry-After`. Not verified: Tavily, other providers, other questions, or report quality beyond these integrity measures.
 
 - Verified: production frontend/backend Docker builds and all five healthy services.
 - Verified: actual PostgreSQL/Redis readiness, Celery worker registration, online domain migrations, and Alembic schema check.
@@ -358,7 +359,7 @@ The override and its hardening were started and checked locally (all services he
 - Frontend dev-dependency audit: production dependencies have 0 known vulnerabilities. Six advisories remain in build tooling (Vite/Vitest) through `picomatch@4.0.7`, which has no patched release yet; they do not ship to users. npm's suggested fix downgrades Vite and Vitest across major versions and should not be applied.
 - Host limitation: native psycopg import is blocked by Windows Application Control; use the verified Docker backend/test commands.
 - Phase 4: 206 backend tests pass in Docker. Workflow tests cover agent sequencing, research and revision limits, evidence gates, deadlines, token budgeting, duplicate-run locks, cancellation from a separate PostgreSQL session, and resume through a fresh PostgreSQL connection. Six opt-in provider tests were skipped.
-- **Not verified:** any real LLM provider. The live LLM tests are written and skip until `LLM_PROVIDER` and `LLM_MODEL` are configured. Mocked tests prove the application handles good and bad model output correctly; they cannot show that a real model writes good plans, analyses, or reports.
+- **Not verified:** other LLM providers and models, Tavily, and report quality beyond the integrity checks. Only the Groq free tier with `openai/gpt-oss-120b` was run live, on one question. A local 7B Ollama model was also tried and was too slow and unreliable for the full pipeline (it wrote runaway, truncated report JSON).
 
 ## Phase Order
 
