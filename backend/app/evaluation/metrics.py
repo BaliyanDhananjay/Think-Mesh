@@ -67,10 +67,9 @@ def score_report(
 ) -> ReportScores:
     """Score a saved report against the sources and passages stored for it.
 
-    `report` carries `content_markdown` and `citations` (`citation_key`, `source_id`);
-    `sources` need
-    `id`, `url` and `extracted_content`; `evidence` needs `source_id`, `evidence_key`,
-    `supporting_passage` and `extraction_metadata`.
+    `report` carries `content_markdown` and `citations` (`citation_key`, `source_id`).
+    `sources` need `id`, `url` and `extracted_content`. `evidence` needs `source_id`,
+    `evidence_key`, `supporting_passage` and `extraction_metadata`.
     """
     markdown = str(report.get("content_markdown", ""))
     stored_ids = {source["id"] for source in sources}
