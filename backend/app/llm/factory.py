@@ -9,7 +9,12 @@ _ADAPTERS = {"openai": OpenAICompatibleProvider, "openai_compatible": OpenAIComp
 
 
 def llm_http_client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(trust_env=False, follow_redirects=False)
+    # No keep-alive: a pooled connection that a proxy silently dropped would hang until timeout.
+    return httpx.AsyncClient(
+        trust_env=False,
+        follow_redirects=False,
+        limits=httpx.Limits(max_keepalive_connections=0),
+    )
 
 
 def create_llm_provider(client: httpx.AsyncClient, settings: Settings) -> LLMProvider:

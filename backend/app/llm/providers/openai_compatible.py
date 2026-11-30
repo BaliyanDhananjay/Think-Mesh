@@ -135,7 +135,10 @@ class OpenAICompatibleProvider(LLMProvider):
                         self.settings.llm_base_url + path,
                         json=payload,
                         headers=headers,
-                        timeout=self.settings.llm_timeout_seconds,
+                        timeout=httpx.Timeout(
+                            self.settings.llm_timeout_seconds,
+                            connect=min(10.0, self.settings.llm_timeout_seconds),
+                        ),
                     )
                 except (httpx.TimeoutException, httpx.TransportError):
                     raise TransientLLMError("llm_unreachable") from None

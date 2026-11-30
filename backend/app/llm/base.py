@@ -123,12 +123,19 @@ class LLMProvider(ABC):
     async def embed(self, texts: list[str]) -> EmbeddingResponse: ...
 
     async def generate_structured[T: BaseModel](
-        self, messages: list[ChatMessage], schema: type[T], *, repair_attempts: int = 1
+        self,
+        messages: list[ChatMessage],
+        schema: type[T],
+        *,
+        repair_attempts: int = 1,
+        max_output_tokens: int | None = None,
     ) -> StructuredResult[T]:
         conversation = list(messages)
         usage = TokenUsage()
         for _attempt in range(repair_attempts + 1):
-            response = await self.chat(conversation, response_schema=schema)
+            response = await self.chat(
+                conversation, response_schema=schema, max_output_tokens=max_output_tokens
+            )
             usage = usage + response.usage
             if response.refusal:
                 raise LLMRefusalError("llm_refusal")

@@ -14,6 +14,9 @@ from app.llm.base import (
 from app.schemas.evidence import Evidence, ExtractionOutput
 from app.schemas.sources import CollectedSource
 
+# Eight short passages fit well inside this; it stops a runaway generation from stalling a stage.
+EXTRACTION_MAX_OUTPUT_TOKENS = 2500
+
 EXTRACTION_SYSTEM = (
     "You extract evidence from one source document chunk for a research project. For each "
     "important fact, statistic, method, result, definition, or limitation that is relevant to "
@@ -147,7 +150,9 @@ class EvidenceExtractor:
         ]
         try:
             async with asyncio.timeout(self.settings.agent_timeout_seconds):
-                structured = await self.provider.generate_structured(messages, ExtractionOutput)
+                structured = await self.provider.generate_structured(
+                    messages, ExtractionOutput, max_output_tokens=EXTRACTION_MAX_OUTPUT_TOKENS
+                )
         except TimeoutError:
             result.warnings.append(f"{source.id}: extraction timed out for one chunk")
             return None

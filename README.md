@@ -202,7 +202,7 @@ docker compose exec backend python -m app.tools.research_cli "graph neural netwo
 
 The CLI stores an actual source manifest under `backend/storage/collections/` via a bind mount. It records source metadata, original extracted text, content hashes, provenance, and retrieval failures. Exit code 2 means no original documents were retrieved; it does not fabricate content or promote search snippets. Source IDs remain stable across repeated collection of the same normalized source. Source storage is temporary local storage, not a database-backed research history.
 
-Tavily requires `TAVILY_API_KEY` in your local `.env`. OpenAlex supports limited keyless search; set optional `OPENALEX_API_KEY` for the provider's larger budget. `RESEARCH_CONTACT_EMAIL` is an optional real contact for Crossref's polite pool. After changing provider settings, recreate backend/worker with `docker compose up -d backend worker`. No provider keys are needed for Crossref or the basic verified OpenAlex smoke check. The LLM is configured separately, below.
+Tavily requires `TAVILY_API_KEY` in your local `.env`. Wikipedia (`--providers wikipedia`) needs no key: it only discovers article URLs, and the article itself is fetched as the source. Research runs use Wikipedia, OpenAlex and Crossref by default, plus Tavily when a key is set. OpenAlex supports limited keyless search; set optional `OPENALEX_API_KEY` for the provider's larger budget. `RESEARCH_CONTACT_EMAIL` is an optional real contact for Crossref's polite pool. After changing provider settings, recreate backend/worker with `docker compose up -d backend worker`. No provider keys are needed for Crossref or the basic verified OpenAlex smoke check. The LLM is configured separately, below.
 
 ### LLM configuration
 
