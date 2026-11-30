@@ -1,4 +1,5 @@
 import json
+import os
 
 import httpx
 import pytest
@@ -21,6 +22,14 @@ from app.llm.schema import strict_json_schema
 pytestmark = pytest.mark.anyio
 
 USER = [ChatMessage(role="user", content="hello")]
+
+
+@pytest.fixture(autouse=True)
+def no_ambient_llm_configuration(monkeypatch):
+    # A developer's real provider settings must not change what these tests assert.
+    for name in [*os.environ, "EMBEDDING_MODEL"]:
+        if name.startswith("LLM_") or name == "EMBEDDING_MODEL":
+            monkeypatch.delenv(name, raising=False)
 
 
 class Answer(BaseModel):

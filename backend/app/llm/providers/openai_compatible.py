@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import re
@@ -110,6 +111,22 @@ def _tool_arguments(raw: str) -> dict[str, Any]:
     return parsed
 
 
+def _retry_delay(response: httpx.Response) -> float:
+    """Extra wait after a 429 when the provider says how long; bounded against bad headers."""
+    try:
+        return min(max(float(response.headers["retry-after"]), 0.0), 65.0)
+    except (KeyError, ValueError):
+        return 0.0
+
+
+def _provider_reason(response: httpx.Response) -> str:
+    try:
+        message = response.json()["error"]["message"]
+    except (ValueError, KeyError, TypeError):
+        return "unreadable"
+    return str(message)[:300]
+
+
 class OpenAICompatibleProvider(LLMProvider):
     """Chat Completions and Embeddings over HTTP; works with OpenAI and compatible servers."""
 
@@ -143,12 +160,21 @@ class OpenAICompatibleProvider(LLMProvider):
                 except (httpx.TimeoutException, httpx.TransportError):
                     raise TransientLLMError("llm_unreachable") from None
                 if response.status_code == 429:
+                    await asyncio.sleep(_retry_delay(response))
                     raise TransientLLMError("llm_rate_limited")
                 if response.status_code >= 500:
                     raise TransientLLMError("llm_unavailable")
                 if response.status_code in {401, 403}:
                     raise LLMError("llm_unauthorized")
                 if not response.is_success:
+                    logger.warning(
+                        "llm.rejected",
+                        extra={
+                            "provider": self.name,
+                            "status_code": response.status_code,
+                            "reason": _provider_reason(response),
+                        },
+                    )
                     raise LLMError("llm_request_rejected")
                 try:
                     data = response.json()
