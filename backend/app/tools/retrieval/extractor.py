@@ -7,6 +7,20 @@ from trafilatura import extract
 from app.schemas.sources import DocumentPage, ExtractedDocument
 from app.utils.exceptions import RetrievalError
 
+MAX_TITLE_CHARS = 300
+
+
+def _text(value: str) -> str:
+    # PostgreSQL text columns reject NUL characters.
+    return value.replace("\x00", "")
+
+
+def _label(value: object) -> str | None:
+    if not value:
+        return None
+    label = " ".join(_text(str(value)).split())[:MAX_TITLE_CHARS].strip()
+    return label or None
+
 
 def extract_document(body: bytes, content_type: str, max_pdf_pages: int = 100) -> ExtractedDocument:
     if content_type in {"", "application/octet-stream"} and body.startswith(b"%PDF-"):
@@ -19,14 +33,14 @@ def extract_document(body: bytes, content_type: str, max_pdf_pages: int = 100) -
             if len(reader.pages) > max_pdf_pages:
                 raise RetrievalError("document_page_limit", "unsupported")
             pages = [
-                DocumentPage(page_number=index + 1, text=page.extract_text() or "")
+                DocumentPage(page_number=index + 1, text=_text(page.extract_text() or ""))
                 for index, page in enumerate(reader.pages)
             ]
             document = ExtractedDocument(
                 text="\n\n".join(page.text for page in pages).strip(),
                 pages=pages,
-                title=reader.metadata.title if reader.metadata else None,
-                author=reader.metadata.author if reader.metadata else None,
+                title=_label(reader.metadata.title) if reader.metadata else None,
+                author=_label(reader.metadata.author) if reader.metadata else None,
             )
         except RetrievalError:
             raise
@@ -42,14 +56,12 @@ def extract_document(body: bytes, content_type: str, max_pdf_pages: int = 100) -
             element.decompose()
         author_meta = soup.find("meta", attrs={"name": "author"})
         document = ExtractedDocument(
-            text=extract(str(soup), include_comments=False, include_tables=True) or "",
-            title=soup.title.get_text(strip=True) if soup.title else None,
-            author=str(author_meta.get("content"))
-            if author_meta and author_meta.get("content")
-            else None,
+            text=_text(extract(str(soup), include_comments=False, include_tables=True) or ""),
+            title=_label(soup.title.get_text(" ", strip=True)) if soup.title else None,
+            author=_label(author_meta.get("content")) if author_meta else None,
         )
     elif content_type == "text/plain":
-        document = ExtractedDocument(text=body.decode("utf-8", errors="replace").strip())
+        document = ExtractedDocument(text=_text(body.decode("utf-8", errors="replace")).strip())
     else:
         raise RetrievalError("unsupported_content_type", "unsupported")
     if not document.text.strip():

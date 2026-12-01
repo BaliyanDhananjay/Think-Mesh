@@ -21,6 +21,15 @@ from app.schemas.sources import CollectedSource
 from app.services.research_jobs import ACTIVE, add_event
 from app.tools.evidence.citation_manager import CitationManager
 
+
+class ArtifactError(Exception):
+    """Final state that cannot be stored consistently; `code` is safe to show users."""
+
+    def __init__(self, code: str):
+        self.code = code
+        super().__init__(code)
+
+
 STAGE_EVENTS = {
     "create_research_plan": "planner.completed",
     "execute_research": "search.completed",
@@ -228,7 +237,7 @@ def persist_artifacts(db: Session, job: ResearchSession, state: ResearchState) -
     for key in report.cited_source_keys:
         source_id = manager.source_id_for(key)
         if source_id is None:
-            raise ValueError("unresolvable_report_citation")
+            raise ArtifactError("unresolvable_report_citation")
         for passage in manager.evidence_for(key):
             for claim_id in by_evidence.get(passage.id, {None}):
                 db.add(

@@ -116,7 +116,8 @@ const tokenSchema = z.object({
 type Tokens = z.infer<typeof tokenSchema>
 const accountSchema = z.object({
   id: z.uuid(),
-  email: z.email(),
+  // The server validates addresses; a stricter client pattern would lock valid accounts out.
+  email: z.string().min(1),
   created_at: z.string(),
 })
 
@@ -275,12 +276,16 @@ const messages: Record<string, string> = {
   account_exists: 'An account with that email already exists.',
   auth_rate_limited: 'Too many attempts. Wait a minute and try again.',
   auth_temporarily_unavailable: 'Sign-in is temporarily unavailable.',
+  database_unavailable:
+    'The service is temporarily unavailable. Try again shortly.',
   llm_not_configured: 'No language model is configured on the server.',
   llm_model_not_configured: 'No language model is selected on the server.',
   llm_api_key_not_configured:
     'The language model needs an API key on the server.',
   research_active: 'Cancel the run and wait for it to stop before deleting it.',
   research_not_retriable: 'This run cannot be retried again.',
+  research_limit_reached:
+    'You already have the maximum number of runs in progress. Wait for one to finish or cancel it.',
   research_report_required:
     'A saved report is required for follow-up questions.',
   workflow_stage_timeout: 'A research stage timed out.',

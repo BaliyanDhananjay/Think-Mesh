@@ -82,10 +82,18 @@ class ResearchNodes:
         self.poll_seconds = poll_seconds
         self.on_stage_start = on_stage_start
 
+    async def _is_cancelled(self, research_id: str) -> bool:
+        try:
+            return await self.cancelled(research_id)
+        except Exception:
+            # A transient storage error must not fail the stage; the next poll retries.
+            logger.warning("workflow.cancellation_check_failed", exc_info=True)
+            return False
+
     async def _watch_cancellation(self, research_id: str) -> None:
         while True:
             await asyncio.sleep(self.poll_seconds)
-            if await self.cancelled(research_id):
+            if await self._is_cancelled(research_id):
                 raise StopRun
 
     async def _cancellable(self, work: Coroutine[Any, Any, Payload], research_id: str) -> Payload:
@@ -123,10 +131,13 @@ class ResearchNodes:
             try:
                 remaining = datetime.fromisoformat(state["deadline"]) - datetime.now(UTC)
                 seconds = remaining.total_seconds()
+                if stage == "save_report":
+                    # Saving makes no model calls; a run out of time still keeps its report.
+                    seconds = max(seconds, policy.stage_timeout_seconds)
                 if seconds <= 0:
                     raise AgentError("workflow_deadline_exceeded")
                 async with asyncio.timeout(min(seconds, policy.stage_timeout_seconds)):
-                    if await self.cancelled(state["research_id"]):
+                    if await self._is_cancelled(state["research_id"]):
                         raise StopRun
                     patch = await self._cancellable(run_stage(state), state["research_id"])
             except StopRun:
@@ -141,6 +152,10 @@ class ResearchNodes:
             except (AgentError, LLMError) as error:
                 status, code = WorkflowStatus.FAILED, error.code
             except Exception:
+                logger.exception(
+                    "workflow.stage_crashed",
+                    extra={"research_id": state["research_id"], "stage": stage},
+                )
                 status, code = WorkflowStatus.FAILED, "workflow_stage_failed"
             finally:
                 ledger_context.reset(token)
@@ -210,13 +225,14 @@ class ResearchNodes:
 
     async def extract_evidence(self, state: ResearchState) -> Payload:
         evidence = _evidence(state)
-        known = {item.source_id for item in evidence}
+        known = {item.source_id for item in evidence} | set(state.get("extracted_source_ids", []))
         new_sources = [source for source in _sources(state) if source.id not in known]
         result = await self.agents.extractor.extract(
             new_sources, _plan(state).research_objective, first_index=len(evidence) + 1
         )
         return {
             "evidence": [item.model_dump(mode="json") for item in evidence + result.evidence],
+            "extracted_source_ids": sorted(known | {source.id for source in new_sources}),
             "warnings": [*state.get("warnings", []), *result.warnings],
         }
 

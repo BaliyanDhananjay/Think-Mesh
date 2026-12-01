@@ -27,13 +27,12 @@ ledger_context: ContextVar[Ledger] = ContextVar("workflow_token_ledger")
 
 
 class BudgetedProvider(LLMProvider):
-    def __init__(self, provider: LLMProvider, output_limit: int, transport_attempts: int):
+    def __init__(self, provider: LLMProvider, output_limit: int):
         self.provider = provider
         self.name = provider.name
         self.model = provider.model
         self.embedding_model = provider.embedding_model
         self.output_limit = output_limit
-        self.transport_attempts = transport_attempts
 
     async def chat(
         self,
@@ -49,23 +48,19 @@ class BudgetedProvider(LLMProvider):
         schema = strict_json_schema(response_schema) if response_schema else {}
         messages_json = json.dumps([message.model_dump() for message in messages])
         input_estimate = len(messages_json) + 2 * len(json.dumps(schema)) + 512
-        available = (ledger.limit - ledger.charged) // self.transport_attempts - input_estimate
+        available = ledger.limit - ledger.charged - input_estimate
         output_limit = min(self.output_limit, max_output_tokens or self.output_limit, available)
         if output_limit < 256:
             raise LLMError("workflow_token_budget_exhausted")
         reserved = input_estimate + output_limit
-        before = ledger.charged
-        # Hold the worst case while the request may still be retried, then settle to what was spent.
-        ledger.charged = before + reserved * self.transport_attempts
-        try:
-            response = await self.provider.chat(
-                messages, response_schema=response_schema, max_output_tokens=output_limit
-            )
-        except BaseException:
-            ledger.charged = before + reserved
-            raise
+        # Reserve, then settle by delta so overlapping calls never overwrite each other's charges.
+        # A failed call keeps its reservation: the provider may still have billed it.
+        ledger.charged += reserved
+        response = await self.provider.chat(
+            messages, response_schema=response_schema, max_output_tokens=output_limit
+        )
         ledger.usage = ledger.usage + response.usage
-        ledger.charged = before + (response.usage.total_tokens or reserved)
+        ledger.charged += (response.usage.total_tokens or reserved) - reserved
         if ledger.charged > ledger.limit:
             raise LLMError("workflow_token_budget_exhausted")
         return response

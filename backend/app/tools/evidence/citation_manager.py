@@ -7,9 +7,11 @@ from pydantic import BaseModel
 from app.schemas.evidence import Evidence
 from app.schemas.sources import CollectedSource
 
-_GROUP = re.compile(r"\[(S\d+(?:\s*[,;]\s*S\d+)*)\]")
-_KEY = re.compile(r"S\d+")
+_SEPARATOR = r"\s*(?:[,;&\-–—]|and)\s*"
+_GROUP = re.compile(rf"\[\s*(S\d+(?:{_SEPARATOR}S\d+)*)\s*\]")
+_KEY = re.compile(r"S(\d+)(?:\s*[\-–—]\s*S(\d+))?")
 _URL = re.compile(r"https?://[^\s)>\]\"']+")
+MAX_RANGE = 50
 
 
 class Citation(BaseModel):
@@ -27,7 +29,19 @@ def _key_order(key: str) -> int:
 
 
 def _comparable(url: str) -> str:
-    return url.rstrip(".,;:/").lower()
+    return re.sub(r"^https?://", "", url.rstrip(".,;:/").lower())
+
+
+def _group_keys(group: str) -> list[str]:
+    keys = []
+    for start, end in _KEY.findall(group):
+        first = int(start)
+        last = int(end) if end else first
+        if 0 <= last - first <= MAX_RANGE:
+            keys.extend(f"S{number}" for number in range(first, last + 1))
+        else:
+            keys += [f"S{first}", f"S{last}"]
+    return keys
 
 
 class CitationManager:
@@ -86,7 +100,7 @@ class CitationManager:
     def cited_keys(self, text: str) -> list[str]:
         found: list[str] = []
         for group in _GROUP.findall(text):
-            for key in _KEY.findall(group):
+            for key in _group_keys(group):
                 if key not in found:
                     found.append(key)
         return found

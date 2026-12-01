@@ -9,6 +9,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from redis.asyncio import Redis
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 
 from app import __version__
 from app.api.v1.artifacts import router as artifact_router
@@ -82,6 +84,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:
         detail = [{"loc": item["loc"], "type": item["type"]} for item in error.errors()]
         return JSONResponse(status_code=422, content={"detail": detail})
+
+    @application.exception_handler(OperationalError)
+    @application.exception_handler(SQLAlchemyTimeoutError)
+    async def database_unavailable(request: Request, error: Exception) -> JSONResponse:
+        logger.warning("database.unavailable", extra={"error": type(error).__name__})
+        return JSONResponse(status_code=503, content={"detail": "database_unavailable"})
 
     @application.middleware("http")
     async def request_metadata(request: Request, call_next):

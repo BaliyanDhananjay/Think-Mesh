@@ -1,8 +1,45 @@
 # ThinkMesh
 
-An evidence-first autonomous multi-agent research system, built incrementally with Python and React.
+ThinkMesh is an evidence-first, multi-agent research workspace. It finds original sources, extracts supporting passages, and coordinates specialized agents to produce cited reports that can be inspected and exported.
 
-**Status: all eight phases are implemented.** ThinkMesh has authenticated background research jobs and a browser workspace for creation, history, live activity, sources, evidence, reports, downloads, and follow-up. Follow-up returns cited excerpts from saved research without making an LLM call. An evaluation tool checks report integrity, and a hardened production Compose override and CI workflow are included.
+## What It Does
+
+- Creates background research jobs with live progress, history, cancellation, and retry.
+- Collects original documents and connects report citations to saved sources and evidence.
+- Uses planning, research, analysis, verification, writing, and review agents in a checkpointed workflow.
+- Provides authenticated reports, Markdown and PDF exports, and follow-up answers based on stored excerpts.
+- Evaluates citation and evidence integrity, while flagging reports that need human review.
+
+Research results depend on the configured model and available sources. Citations and integrity checks do not guarantee that a report is accurate or complete; review important findings and their sources.
+
+## Quick Start
+
+You need Docker Desktop or Docker Engine with Docker Compose. From the project root:
+
+1. Copy `.env.example` to `.env` and replace the database and Redis password placeholders with strong, unique values.
+2. Configure `LLM_PROVIDER`, `LLM_MODEL`, and any required `LLM_API_KEY` in `.env`. See [LLM configuration](#llm-configuration) for provider options. Keep credentials server-side and never commit `.env`.
+3. Start the stack:
+
+  ```sh
+  docker compose up --build --wait
+  ```
+
+4. Open [http://localhost:5173](http://localhost:5173), register an account, and start a research job. If `FRONTEND_PORT` is set in `.env`, use that port instead.
+
+The API is available at [http://localhost:8000/docs](http://localhost:8000/docs) in development, unless `BACKEND_PORT` is changed. To stop the stack without deleting persistent data, run `docker compose down`.
+
+## Architecture
+
+The React and TypeScript frontend talks to a FastAPI backend. PostgreSQL stores accounts, research artifacts, and workflow checkpoints; Redis coordinates Celery jobs. A worker runs research workflows and a separate scheduler handles recovery and maintenance. Search and document retrieval supply original source material to the LangGraph agent workflow.
+
+| Component | Technology |
+| --- | --- |
+| Frontend | React, TypeScript, Vite, TanStack Query |
+| API and agents | Python, FastAPI, LangGraph |
+| Jobs and persistence | Celery, Redis, PostgreSQL |
+| Deployment | Docker Compose, Nginx |
+
+**Status:** The research workspace, evaluation tool, production Compose override, and CI workflow are implemented. Follow-up returns cited excerpts from saved research without making an LLM call.
 
 **Live run verified once, with caveats.** On 2026-11-30 the evaluation tool ran one question end to end (browser-independent, real API, worker, PostgreSQL and web retrieval) with Groq's free tier and the open-weight `openai/gpt-oss-120b`. It passed the integrity checks: 16 evidence passages verbatim from 4 sources, 13 citations all resolving to stored sources, no invented URLs. The workflow's own reviewer did **not** approve the report (quality 0.4, status `needs_human_review`), only about 17% of paragraphs carried a citation, and all evidence came from one domain. One question on one model is not a benchmark. See [Live Verification](#live-verification) to repeat it.
 
@@ -52,7 +89,7 @@ ThinkMesh/
     Dockerfile
     nginx.conf              # SPA routing and same-origin API proxy
   .env.example
-  docker-compose.yml        # Five-service local stack
+  docker-compose.yml        # Six-service local stack
   docker-compose.dev.yml    # Hot-reload override
   docker-compose.prod.yml   # Hardened override for deployment
   .github/workflows/ci.yml  # Lint, tests, frontend build, hardened-stack health
@@ -73,7 +110,7 @@ Exact resolved versions are recorded in the lockfiles. No LLM model or API crede
 
 ## Run Everything With Docker
 
-Prerequisite: start **Docker Desktop with Linux containers**, including Docker Compose. All five application services were built and verified healthy on November 18, 2026.
+Prerequisite: start **Docker Desktop with Linux containers**, including Docker Compose. The original five-service stack was built and verified healthy on November 18, 2026; the current stack also includes a separate scheduler.
 
 Run from the ThinkMesh root in PowerShell:
 
@@ -133,7 +170,7 @@ Open http://127.0.0.1:5173. Vite proxies `/api` to `127.0.0.1:8000`, so the brow
 
 If the frontend port is occupied, Vite selects the next free port and prints its URL. To change the API port, pass `--port 8001` to its batch launcher and set `$env:API_PROXY_TARGET = 'http://127.0.0.1:8001'` in the frontend terminal before launching.
 
-Without Docker/PostgreSQL/Redis, the API still starts and the frontend remains usable as a foundation workspace. Liveness returns 200; readiness returns 503 with `not_configured` (no `.env`) or `unavailable` (configured but unreachable dependencies). This is intentional and is not a successful full-stack infrastructure verification. Research creation is disabled until the research backend exists.
+Without Docker/PostgreSQL/Redis, the API still starts and the frontend remains usable as a foundation workspace. Liveness returns 200; readiness returns 503 with `not_configured` (no `.env`) or `unavailable` (configured but unreachable dependencies). This is intentional and is not a successful full-stack infrastructure verification. Research submission needs PostgreSQL, Redis and a worker.
 
 To start only infrastructure after Docker Desktop is available:
 
@@ -163,7 +200,7 @@ docker compose --profile test run --rm tests ruff check app tests scripts migrat
 docker compose --profile test run --rm -e THINKMESH_PROVIDER_SMOKE=1 tests python -m pytest tests/test_research_live.py -q -p no:cacheprovider
 ```
 
-The test profile adds a disposable sixth service only when requested; normal startup still runs five application services. External smoke tests make real network calls. Crossref, OpenAlex keyless search, and an original Python documentation page have been verified; Tavily's live check skips until its key is configured. Normal tests do not call external search services.
+The test profile adds a disposable test service only when requested; normal startup runs six application services. External smoke tests make real network calls. Crossref, OpenAlex keyless search, and an original Python documentation page have been verified; Tavily's live check skips until its key is configured. Normal tests do not call external search services.
 
 Native checks where system policy allows:
 
@@ -221,7 +258,8 @@ Set these in your private root `.env` (never in frontend `VITE_` variables, neve
 | `LLM_INPUT_COST_PER_MILLION`, `LLM_OUTPUT_COST_PER_MILLION` | Optional USD rates; enable cost estimates. Without them cost is reported as unknown, not zero. |
 | `LLM_TIMEOUT_SECONDS`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_RETRY_ATTEMPTS` | Per-request timeout, output cap (a draft that exceeds it fails with `llm_output_truncated`), and retries. |
 | `AGENT_TIMEOUT_SECONDS`, `RESEARCH_STAGE_TIMEOUT_SECONDS`, `RESEARCH_RUN_TIMEOUT_SECONDS` | Per-agent, per-stage (default 300) and whole-run (default 1200, max 3000) deadlines. Raise them for slow local models. |
-| `RESEARCH_MAX_TOKENS` | Run-wide token budget (default 160000). The budget reserves worst-case retry capacity per call, so a larger `LLM_MAX_OUTPUT_TOKENS` needs a larger budget. |
+| `RESEARCH_MAX_TOKENS` | Run-wide token budget (default 160000). Each call reserves its estimated input plus its output cap and then settles to the usage the provider reports, so a larger `LLM_MAX_OUTPUT_TOKENS` needs more headroom late in a run. |
+| `RESEARCH_MAX_ACTIVE_PER_USER` | Most runs one account may have queued or running at once (default 3). |
 | `EVIDENCE_MAX_CHUNKS_PER_SOURCE`, `EVIDENCE_MAX_ITEMS_PER_SOURCE` | Extraction size per source (defaults 5 and 8). Each chunk is one model call, so lower them for slow local models. |
 
 ### Free option: a local open-source model with Ollama
@@ -294,7 +332,7 @@ Open http://localhost:8000/docs in development. Register with `POST /api/v1/auth
 - `GET /api/v1/research/{id}/conversation` returns the latest 100 owned messages. `POST /api/v1/research/{id}/followup` accepts `question` and a client-generated UUID `request_id` for safe retry. For runs with a saved report, the server searches that attempt's stored evidence and returns up to three exact excerpts with citation links, or an explicit no-evidence response. Matching is keyword-based, not a model-generated synthesis.
 - `GET /api/v1/auth/research-settings` exposes the configured provider, model, and output limit to signed-in users. It returns no credentials or provider URL. Configuration remains server-managed.
 
-Jobs and progress are durable in PostgreSQL. The local Celery worker runs a single embedded scheduler to republish queued work and recover stale runs; do not scale this Compose worker with embedded scheduling enabled. A worker restart can repeat the in-flight provider call but will not create another research session or final report. Configure the LLM on the backend and worker before expecting a live report.
+Jobs and progress are durable in PostgreSQL. A separate `beat` service runs the scheduler that republishes queued work, recovers stale runs and purges expired sign-in sessions; run exactly one `beat` container, while `worker` can be scaled. Each account may have at most `RESEARCH_MAX_ACTIVE_PER_USER` (default 3) runs queued or running at once; further submissions return 429 `research_limit_reached`. A worker restart can repeat the in-flight provider call but will not create another research session or final report. Configure the LLM on the backend and worker before expecting a live report.
 
 ```powershell
 docker compose --profile test run --build --rm tests
@@ -312,7 +350,7 @@ docker compose up -d --wait backend worker
 docker compose exec -T backend python -m app.evaluation.cli --only sorting-stability --output /tmp/eval.json
 ```
 
-The tool signs in, submits the question through the real API, waits for the worker, and then checks the saved result. It makes billable model calls and real web requests. Exit code 0 means every selected report passed; 2 means a job failed or a check did not pass. Without a configured model it reports `llm_not_configured` and exits 2; it never invents a result. Set `THINKMESH_EVAL_EMAIL` and `THINKMESH_EVAL_PASSWORD` to use an existing account (so you can inspect the runs in the browser); otherwise it registers a throwaway `eval-*@example.com` account.
+The tool signs in, submits the question through the real API, waits for the worker, and then checks the saved result. It makes billable model calls and real web requests. Exit code 0 means every selected report passed; 2 means a job failed or a check did not pass. Without a configured model it reports `llm_not_configured` and exits 2; it never invents a result. To use an existing account (so you can inspect the runs in the browser), pass `-e THINKMESH_EVAL_EMAIL=... -e THINKMESH_EVAL_PASSWORD=...` to `docker compose exec`; Compose does not forward these from `.env`. Otherwise it registers a throwaway `eval-*@example.com` account.
 
 Then open http://localhost:5173, sign in, and run a question from **New research**.
 
@@ -333,14 +371,15 @@ Reported but not gated: the share of substantive paragraphs carrying a citation,
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait
 ```
 
-The override sets `ENVIRONMENT=production` (API docs are disabled), stops publishing the database, Redis and API ports to the host, runs the API and worker with a read-only root filesystem, no added privileges and no Linux capabilities, caps CPU and memory, and rotates container logs. Only the frontend port is published, bound to `127.0.0.1`.
+The override sets `ENVIRONMENT=production` (API docs are disabled), stops publishing the database, Redis and API ports to the host, runs the API, worker and scheduler with a read-only root filesystem, no added privileges and no Linux capabilities, and caps CPU and memory. Container logs are rotated in every configuration. Only the frontend port is published, bound to `127.0.0.1`.
 
 Before exposing it:
 
 - Put a TLS-terminating reverse proxy or load balancer in front of the frontend port, and set `FRONTEND_URL` in `.env` to the public `https` origin. Tokens travel in headers, so plain HTTP is not acceptable outside local use.
 - Generate fresh secrets (`backend/scripts/setup_env.py` on a new `.env`) and never reuse development values.
 - Back up the `postgres_data` volume. Research content and checkpoints live there.
-- Keep a single worker container (it embeds the scheduler).
+- Keep a single `beat` container. Workers can be scaled with `--scale worker=N`.
+- The API trusts `X-Forwarded-For` only from loopback and private networks (`FORWARDED_ALLOW_IPS`), so sign-in rate limits apply per client. If your TLS proxy is on a public address, add it to `FORWARDED_ALLOW_IPS` and have it set `X-Forwarded-For` and `X-Forwarded-Proto`.
 - Registration is open. Restrict it at the proxy or network layer if the deployment is not public.
 
 The override and its hardening were started and checked locally (all services healthy, readiness through the proxy, docs disabled). It has not been load-tested or run on a cloud host.

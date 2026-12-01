@@ -54,6 +54,7 @@ class Settings(BaseSettings):
     research_stage_timeout_seconds: float = Field(default=300, ge=10, le=1200)
     research_run_timeout_seconds: float = Field(default=1200, ge=60, le=3000)
     research_max_tokens: int = Field(default=160_000, ge=1024, le=4_000_000)
+    research_max_active_per_user: int = Field(default=3, ge=1, le=100)
     review_quality_threshold: float = Field(default=0.7, ge=0, le=1)
     evidence_chunk_chars: int = Field(default=6000, ge=1000, le=30000)
     evidence_max_chunks_per_source: int = Field(default=5, ge=1, le=20)

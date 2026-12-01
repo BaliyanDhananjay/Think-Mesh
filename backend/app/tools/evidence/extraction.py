@@ -9,6 +9,7 @@ from app.llm.base import (
     ChatMessage,
     LLMOutputError,
     LLMProvider,
+    LLMRefusalError,
     TokenUsage,
 )
 from app.schemas.evidence import Evidence, ExtractionOutput
@@ -53,7 +54,8 @@ def locate_passage(text: str, passage: str) -> tuple[int, int] | None:
 def _chunks(text: str, size: int, overlap: int, limit: int) -> list[str]:
     if len(text) <= size:
         return [text]
-    starts = list(range(0, len(text), size - overlap))
+    # A start whose whole chunk already sits inside the previous overlap adds nothing.
+    starts = [s for s in range(0, len(text), size - overlap) if s == 0 or s + overlap < len(text)]
     if len(starts) > limit:
         last = len(starts) - 1
         starts = (
@@ -156,7 +158,7 @@ class EvidenceExtractor:
         except TimeoutError:
             result.warnings.append(f"{source.id}: extraction timed out for one chunk")
             return None
-        except LLMOutputError as error:
+        except (LLMOutputError, LLMRefusalError) as error:
             result.warnings.append(f"{source.id}: {error.code}")
             return None
         result.usage = result.usage + structured.usage

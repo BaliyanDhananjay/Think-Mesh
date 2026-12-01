@@ -65,6 +65,8 @@ class SearchProvider(ABC):
                     )
                 except (httpx.TimeoutException, httpx.TransportError):
                     raise TransientProviderError("provider_unreachable") from None
+                except httpx.HTTPError:
+                    raise ProviderError("provider_invalid_response") from None
                 if response.status_code == 429:
                     raise ProviderError("provider_rate_limited")
                 if response.status_code >= 500:

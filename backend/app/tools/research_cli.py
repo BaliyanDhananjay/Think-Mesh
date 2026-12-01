@@ -44,6 +44,8 @@ def main() -> None:
     )
     parser.add_argument("--max-sources", type=int, default=3, choices=range(1, 51), metavar="1-50")
     arguments = parser.parse_args()
+    if len(arguments.query.strip()) < 3:
+        parser.error("query must be at least 3 characters")
     raise SystemExit(asyncio.run(run(arguments.query, arguments.providers, arguments.max_sources)))
 
 

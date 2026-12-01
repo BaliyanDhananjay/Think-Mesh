@@ -69,6 +69,9 @@ def test_keys_are_stable_sequential_and_only_for_sources_with_evidence():
         ("Claim [S1][S2].", ["S1", "S2"]),
         ("Claim [S1; S2].", ["S1", "S2"]),
         ("[S2](https://example.org/Sb2)", ["S2"]),
+        ("Claim [S1-S3] and [S5–S4].", ["S1", "S2", "S3", "S5", "S4"]),
+        ("Claim [ S2 ] and [S1, S9 ] and [S7 and S8].", ["S2", "S1", "S9", "S7", "S8"]),
+        ("Claim [S1-S900].", ["S1", "S900"]),
         ("Plain S1 or (S2) or [S] or [S1x] or [1]", []),
     ],
 )
@@ -83,6 +86,8 @@ def test_unknown_keys_and_urls_are_detected():
         "https://evil.example/x"
     ]
     assert citations.unknown_urls("Source <https://EXAMPLE.org/Sa1/>.") == []
+    assert citations.unknown_urls("Source http://example.org/Sa1.") == []
+    assert citations.unknown_keys("Range [S1–S3] and [ S9 ].") == ["S3", "S9"]
 
 
 def test_bibliography_never_fabricates_missing_metadata():

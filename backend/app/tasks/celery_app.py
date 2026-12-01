@@ -28,11 +28,16 @@ celery_app.conf.update(
     task_soft_time_limit=840,
     task_time_limit=900,
     result_expires=3600,
-    broker_transport_options={"visibility_timeout": 1800},
+    # Must exceed the longest task time limit, or Redis redelivers a run that is still going.
+    broker_transport_options={"visibility_timeout": 3600},
     beat_schedule={
         "recover-research-jobs": {
             "task": "thinkmesh.reconcile_research",
             "schedule": 60.0,
-        }
+        },
+        "purge-expired-auth-sessions": {
+            "task": "thinkmesh.purge_auth_sessions",
+            "schedule": 3600.0,
+        },
     },
 )

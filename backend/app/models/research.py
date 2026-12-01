@@ -165,7 +165,9 @@ class Citation(Base):
     source_id: Mapped[UUID] = mapped_column(
         ForeignKey("sources.id", ondelete="CASCADE"), index=True
     )
-    evidence_id: Mapped[UUID | None] = mapped_column(ForeignKey("evidence.id", ondelete="CASCADE"))
+    evidence_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("evidence.id", ondelete="CASCADE"), index=True
+    )
     claim_id: Mapped[str | None] = mapped_column(String(32))
     citation_key: Mapped[str] = mapped_column(String(32))
 

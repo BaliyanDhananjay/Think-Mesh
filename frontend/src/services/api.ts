@@ -14,6 +14,10 @@ export const apiBase = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(
   '',
 )
 
+export const environmentLabel = import.meta.env.DEV
+  ? 'Development'
+  : 'Production'
+
 export async function fetchHealth(
   ready: boolean,
   signal?: AbortSignal,

@@ -1,5 +1,9 @@
+import asyncio
 import json
 import os
+import time
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
 
 import httpx
 import pytest
@@ -16,7 +20,7 @@ from app.llm.base import (
     estimate_cost,
 )
 from app.llm.factory import create_llm_provider
-from app.llm.providers.openai_compatible import OpenAICompatibleProvider
+from app.llm.providers.openai_compatible import OpenAICompatibleProvider, _retry_delay
 from app.llm.schema import strict_json_schema
 
 pytestmark = pytest.mark.anyio
@@ -239,6 +243,38 @@ async def test_transient_failures_retry_up_to_the_limit():
 async def test_rate_limit_is_retried_then_succeeds():
     replies = iter([httpx.Response(429), httpx.Response(200, json=completion("ok"))])
     assert (await provider(lambda request: next(replies)).chat(USER)).content == "ok"
+
+
+async def test_retry_after_is_honoured_before_the_next_attempt():
+    replies = iter(
+        [
+            httpx.Response(429, headers={"Retry-After": "0.3"}),
+            httpx.Response(200, json=completion("ok")),
+        ]
+    )
+    started = time.perf_counter()
+    assert (await provider(lambda request: next(replies)).chat(USER)).content == "ok"
+    assert time.perf_counter() - started >= 0.3
+
+
+async def test_the_final_rate_limited_attempt_does_not_wait():
+    response = httpx.Response(429, headers={"Retry-After": "60"})
+    async with asyncio.timeout(5):
+        with pytest.raises(LLMError, match="llm_rate_limited"):
+            await provider(lambda request: response, llm_retry_attempts=1).chat(USER)
+
+
+@pytest.mark.parametrize(
+    "header,expected",
+    [("12", 12.0), ("-5", 0.0), ("999", 65.0), ("nan", 0.0), ("inf", 0.0), ("soon", 0.0)],
+)
+def test_retry_after_seconds_are_bounded(header, expected):
+    assert _retry_delay(httpx.Response(429, headers={"Retry-After": header})) == expected
+
+
+def test_retry_after_accepts_an_http_date():
+    when = format_datetime(datetime.now(UTC) + timedelta(seconds=30), usegmt=True)
+    assert 25 < _retry_delay(httpx.Response(429, headers={"Retry-After": when})) <= 30
 
 
 @pytest.mark.parametrize("status,code", [(401, "llm_unauthorized"), (400, "llm_request_rejected")])

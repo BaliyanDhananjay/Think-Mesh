@@ -23,6 +23,7 @@ router = APIRouter(prefix="/research", tags=["research"])
 @router.post("", response_model=ResearchView, status_code=202)
 def submit_research(
     payload: ResearchCreate,
+    request: Request,
     db: Database,
     session: ActiveSession,
     tasks: BackgroundTasks,
@@ -30,7 +31,8 @@ def submit_research(
         str | None, Header(alias="Idempotency-Key", min_length=1, max_length=128)
     ] = None,
 ) -> ResearchSession:
-    job = create_job(db, session.user_id, payload, key or str(uuid4()))
+    limit = request.app.state.settings.research_max_active_per_user
+    job = create_job(db, session.user_id, payload, key or str(uuid4()), limit)
     if job.status == "queued":
         tasks.add_task(publish_job, job.id, job.attempt)
     return job
@@ -71,12 +73,13 @@ def cancel_research(research_id: UUID, db: Database, session: ActiveSession) -> 
 @router.post("/{research_id}/retry", response_model=ResearchView, status_code=202)
 def retry_research(
     research_id: UUID,
+    request: Request,
     db: Database,
     session: ActiveSession,
     tasks: BackgroundTasks,
 ) -> ResearchSession:
     job = get_owned(db, research_id, session.user_id, lock=True)
-    retry_job(db, job)
+    retry_job(db, job, request.app.state.settings.research_max_active_per_user)
     tasks.add_task(publish_job, job.id, job.attempt)
     return job
 

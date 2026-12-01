@@ -5,14 +5,7 @@ name: thinkmesh
 # Terminate TLS in front of the frontend port (reverse proxy or load balancer) and set FRONTEND_URL
 # in .env to that public https origin.
 
-x-logging: &logging
-  driver: json-file
-  options:
-    max-size: "10m"
-    max-file: "5"
-
 x-app-hardening: &app-hardening
-  logging: *logging
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   read_only: true
@@ -21,11 +14,9 @@ x-app-hardening: &app-hardening
 services:
   postgres:
     ports: !reset []
-    logging: *logging
 
   redis:
     ports: !reset []
-    logging: *logging
 
   backend:
     <<: *app-hardening
@@ -44,8 +35,15 @@ services:
       resources:
         limits: { cpus: "2.0", memory: 2g }
 
+  beat:
+    <<: *app-hardening
+    environment:
+      ENVIRONMENT: production
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 256m }
+
   frontend:
-    logging: *logging
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     deploy:

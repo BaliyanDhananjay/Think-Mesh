@@ -53,6 +53,34 @@ def test_research_requires_authentication_and_owner(account_client):
     assert client.get(f"/api/v1/research/{uuid4()}", headers=headers).status_code == 404
 
 
+def test_active_research_is_capped_per_account(account_client, monkeypatch):
+    client, email = account_client
+    headers = authenticate(client, email)
+    monkeypatch.setattr("app.api.v1.research.publish_job", lambda *args: None)
+    base = "/api/v1/research"
+    limit = get_settings().research_max_active_per_user
+    keys = [str(uuid4()) for _ in range(limit + 1)]
+    jobs = []
+    for index, key in enumerate(keys[:limit]):
+        payload = {"query": f"Compare sorting algorithms, variant {index}"}
+        response = client.post(base, json=payload, headers=headers | {"Idempotency-Key": key})
+        assert response.status_code == 202, response.text
+        jobs.append(response.json()["id"])
+    extra = {"query": "One more comparison of sorting algorithms"}
+    over = client.post(base, json=extra, headers=headers | {"Idempotency-Key": keys[-1]})
+    assert over.status_code == 429 and over.json()["detail"] == "research_limit_reached"
+    replay = client.post(
+        base,
+        json={"query": "Compare sorting algorithms, variant 0"},
+        headers=headers | {"Idempotency-Key": keys[0]},
+    )
+    assert replay.status_code == 202 and replay.json()["id"] == jobs[0]
+    assert client.post(f"{base}/{jobs[0]}/cancel", headers=headers).status_code == 200
+    accepted = client.post(base, json=extra, headers=headers | {"Idempotency-Key": keys[-1]})
+    assert accepted.status_code == 202, accepted.text
+    assert client.post(f"{base}/{jobs[0]}/retry", headers=headers).status_code == 429
+
+
 def test_worker_persists_artifacts_and_replays_events(account_client, monkeypatch):
     from app.tasks.research_tasks import execute_job
 

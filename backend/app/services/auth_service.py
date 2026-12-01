@@ -1,29 +1,37 @@
 import hashlib
 import secrets
+import threading
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from typing import Annotated
 
 from argon2 import PasswordHasher
-from argon2.exceptions import VerificationError
+from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from redis.exceptions import RedisError
 from sqlalchemy import select
 
 from app.dependencies import Database, get_redis
-from app.models.accounts import AuthSession, User
+from app.models.accounts import AuthSession
 from app.schemas.auth import TokenPair
 
 ACCESS_SECONDS = 900
 REFRESH_SECONDS = 30 * 24 * 3600
 hasher = PasswordHasher()
+# Each argon2 hash holds 64 MiB; cap concurrent hashing so a login burst cannot exhaust memory.
+hashing_slots = threading.BoundedSemaphore(4)
 bearer = HTTPBearer(auto_error=False)
+
+
+def hash_password(password: str) -> str:
+    with hashing_slots:
+        return hasher.hash(password)
 
 
 @lru_cache(maxsize=1)
 def dummy_hash() -> str:
-    return hasher.hash(secrets.token_urlsafe(32))
+    return hash_password(secrets.token_urlsafe(32))
 
 
 def token_digest(token: str) -> str:
@@ -50,13 +58,12 @@ def rotate_tokens(session: AuthSession, *, new: bool = False) -> TokenPair:
     )
 
 
-def verify_password(user: User | None, password: str) -> bool:
+def verify_password(password_hash: str | None, password: str) -> bool:
+    stored = password_hash or dummy_hash()
     try:
-        return (
-            hasher.verify(user.password_hash if user else dummy_hash(), password)
-            and user is not None
-        )
-    except VerificationError:
+        with hashing_slots:
+            return hasher.verify(stored, password) and password_hash is not None
+    except (VerificationError, InvalidHashError):
         return False
 
 
@@ -85,7 +92,9 @@ async def auth_rate_limit(request: Request) -> None:
     if redis is None:
         raise HTTPException(503, "auth_temporarily_unavailable")
     host = request.client.host if request.client else "unknown"
-    key = f"thinkmesh:auth-rate:{token_digest(host)}:{int(datetime.now(UTC).timestamp()) // 60}"
+    window = int(datetime.now(UTC).timestamp()) // 60
+    # Separate buckets per route, so routine token refreshes never lock out sign-in.
+    key = f"thinkmesh:auth-rate:{request.url.path}:{token_digest(host)}:{window}"
     try:
         async with redis.pipeline(transaction=True) as batch:
             count, _ = await batch.incr(key).expire(key, 60).execute()

@@ -72,6 +72,7 @@ class ResearchState(TypedDict):
     sources: NotRequired[list[Payload]]
     source_tasks: NotRequired[dict[str, list[str]]]
     evidence: NotRequired[list[Payload]]
+    extracted_source_ids: NotRequired[list[str]]
     analysis: NotRequired[Payload | None]
     claims: NotRequired[list[Payload]]
     verification_results: NotRequired[Payload]

@@ -151,6 +151,15 @@ async def test_auth_and_rate_limit_errors_do_not_retry(status, code):
     assert len(requests) == 1
 
 
+async def test_undecodable_provider_response_is_a_provider_error():
+    def handler(request):
+        raise httpx.DecodingError("bad body", request=request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(ProviderError, match="provider_invalid_response"):
+            await CrossrefProvider(client, Settings(_env_file=None)).search("test query")
+
+
 async def test_malformed_provider_data_is_rejected():
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(

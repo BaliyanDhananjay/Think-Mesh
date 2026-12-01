@@ -67,6 +67,24 @@ export function useResearchEvents(
     let cursor = 0
     let timer: ReturnType<typeof setTimeout>
     let delay = 1500
+    // A reconnect replays the whole history; coalesce it into one refetch per burst.
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined
+    let refreshAgents = false
+    function refreshSoon(agents: boolean) {
+      refreshAgents ||= agents
+      if (refreshTimer) return
+      refreshTimer = setTimeout(() => {
+        refreshTimer = undefined
+        void cache.invalidateQueries({
+          queryKey: ['private', 'job', owner, id],
+        })
+        if (refreshAgents)
+          void cache.invalidateQueries({
+            queryKey: ['private', 'agents', owner, id],
+          })
+        refreshAgents = false
+      }, 250)
+    }
     async function connect() {
       const signal = controller.signal
       try {
@@ -91,17 +109,10 @@ export function useResearchEvents(
           if (event.attempt !== attempt) return
           delay = 1500
           setEvents((previous) => [...previous, event].slice(-60))
-          void cache.invalidateQueries({
-            queryKey: ['private', 'job', owner, id],
-          })
-          if (
+          refreshSoon(
             event.event_type === 'research.stage_stopped' ||
-            event.event_type.endsWith('.completed')
-          ) {
-            void cache.invalidateQueries({
-              queryKey: ['private', 'agents', owner, id],
-            })
-          }
+              event.event_type.endsWith('.completed'),
+          )
         })
       } catch {
         // The job query continues polling while progress is unavailable.
@@ -119,6 +130,7 @@ export function useResearchEvents(
     return () => {
       controller.abort()
       clearTimeout(timer)
+      clearTimeout(refreshTimer)
     }
   }, [attempt, cache, id, owner])
 

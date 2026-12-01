@@ -18,7 +18,15 @@ from app.utils.exceptions import RetrievalError
 
 USER_AGENT = "ThinkMeshResearch/0.1"
 REDIRECTS = {301, 302, 303, 307, 308}
+ROBOTS_MAX_BYTES = 512_000
 Resolver = Callable[[str, int], Awaitable[list[str]]]
+
+
+def _location(base: str, location: str) -> str:
+    try:
+        return normalize_url(urljoin(base, location))
+    except (ValueError, httpx.InvalidURL):
+        raise RetrievalError("invalid_redirect", "blocked") from None
 
 
 async def resolve_host(host: str, port: int) -> list[str]:
@@ -110,16 +118,18 @@ class DocumentFetcher:
     async def __aexit__(self, *_args) -> None:
         await self.client.aclose()
 
-    async def _request_once(self, url: str, max_bytes: int) -> Download:
+    async def _request_once(self, url: str, max_bytes: int, *, truncate: bool = False) -> Download:
         original, addresses = await validate_destination(url, self.resolver)
         for address in addresses:
             try:
-                return await self._download(original, address, max_bytes)
+                return await self._download(original, address, max_bytes, truncate)
             except (httpx.ConnectError, httpx.ConnectTimeout):
                 continue
         raise RetrievalError("network_error")
 
-    async def _download(self, original: httpx.URL, address: str, max_bytes: int) -> Download:
+    async def _download(
+        self, original: httpx.URL, address: str, max_bytes: int, truncate: bool
+    ) -> Download:
         target = original.copy_with(host=address)
         headers = {
             "Host": original.netloc.decode("ascii"),
@@ -144,12 +154,15 @@ class DocumentFetcher:
                 length = int(response.headers.get("content-length", "0"))
             except ValueError:
                 raise RetrievalError("invalid_content_length") from None
-            if length > max_bytes:
+            if length > max_bytes and not truncate:
                 raise RetrievalError("document_too_large", "unsupported")
             chunks = bytearray()
             async for chunk in response.aiter_bytes(chunk_size=65536):
                 if len(chunks) + len(chunk) > max_bytes:
-                    raise RetrievalError("document_too_large", "unsupported")
+                    if not truncate:
+                        raise RetrievalError("document_too_large", "unsupported")
+                    chunks.extend(chunk[: max_bytes - len(chunks)])
+                    break
                 chunks.extend(chunk)
             return Download(response.status_code, response.headers, bytes(chunks))
 
@@ -159,22 +172,20 @@ class DocumentFetcher:
             return self.robots[origin]
         current = str(url.copy_with(path="/robots.txt", query=None))
         for _attempt in range(self.settings.retrieval_max_redirects + 1):
-            response = await self._request_once(current, 256_000)
+            # RFC 9309: parse at least the first 500 KiB rather than rejecting a large file.
+            response = await self._request_once(current, ROBOTS_MAX_BYTES, truncate=True)
             if response.status in REDIRECTS:
-                redirected = httpx.URL(
-                    normalize_url(urljoin(current, response.headers.get("location", "")))
-                )
+                redirected = httpx.URL(_location(current, response.headers.get("location", "")))
                 # RFC 9309 lets robots.txt redirect across hosts (doi.org -> www.doi.org).
                 if httpx.URL(current).scheme == "https" and redirected.scheme != "https":
                     raise RetrievalError("robots_insecure_redirect", "blocked")
                 current = str(redirected)
                 continue
-            if response.status == 404:
-                parser = Protego.parse("")
-            elif response.status == 200:
+            if response.status == 200:
                 parser = Protego.parse(response.body.decode("utf-8", errors="replace"))
-            elif response.status in {401, 403}:
-                raise RetrievalError("robots_denied", "blocked")
+            elif 400 <= response.status < 500:
+                # RFC 9309: an unavailable (4xx) robots.txt places no restrictions.
+                parser = Protego.parse("")
             else:
                 raise RetrievalError("robots_unavailable", "blocked")
             self.robots[origin] = parser
@@ -214,7 +225,10 @@ class DocumentFetcher:
                 self.lock,
                 asyncio.timeout(self.settings.retrieval_timeout_seconds) as deadline,
             ):
-                current = normalize_url(url)
+                try:
+                    current = normalize_url(url)
+                except ValueError:
+                    raise RetrievalError("invalid_url", "blocked") from None
                 previous_host: str | None = None
                 for _attempt in range(self.settings.retrieval_max_redirects + 1):
                     parsed, _addresses = await validate_destination(current, self.resolver)
@@ -229,7 +243,7 @@ class DocumentFetcher:
                         location = response.headers.get("location")
                         if not location:
                             raise RetrievalError("invalid_redirect")
-                        redirected = normalize_url(urljoin(current, location))
+                        redirected = _location(current, location)
                         if parsed.scheme == "https" and httpx.URL(redirected).scheme != "https":
                             raise RetrievalError("insecure_redirect", "blocked")
                         current = redirected
@@ -262,5 +276,7 @@ class DocumentFetcher:
             raise RetrievalError("retrieval_timeout") from None
         except httpx.HTTPError:
             raise RetrievalError("network_error") from None
-        except (ValueError, httpx.InvalidURL):
+        except httpx.InvalidURL:
             raise RetrievalError("invalid_url", "blocked") from None
+        except ValueError:
+            raise RetrievalError("unreadable_document") from None

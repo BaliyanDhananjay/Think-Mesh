@@ -17,6 +17,8 @@ export default function Access({ register = false }: { register?: boolean }) {
       : '/'
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
+  // Remember a successful registration so a failed sign-in can be retried without a 409.
+  const [registered, setRegistered] = useState('')
   const next = `?${new URLSearchParams({ next: destination })}`
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -27,8 +29,10 @@ export default function Access({ register = false }: { register?: boolean }) {
     setPending(true)
     setError('')
     try {
-      if (register)
+      if (register && registered !== email) {
         await request('/auth/register', credentials(email, password))
+        setRegistered(email)
+      }
       await signIn(email, password)
     } catch (failure) {
       setError(errorText(failure))

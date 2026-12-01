@@ -47,9 +47,7 @@ async def configured_runner(
         DocumentFetcher(settings) as fetcher,
     ):
         provider = BudgetedProvider(
-            create_llm_provider(llm_client, settings),
-            settings.llm_max_output_tokens,
-            settings.llm_retry_attempts,
+            create_llm_provider(llm_client, settings), settings.llm_max_output_tokens
         )
         names = ["wikipedia", "openalex", "crossref"]
         if settings.tavily_api_key.get_secret_value():

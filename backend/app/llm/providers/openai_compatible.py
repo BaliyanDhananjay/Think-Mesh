@@ -1,7 +1,9 @@
-import asyncio
 import json
 import logging
+import math
 import re
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from time import perf_counter
 from typing import Any
 
@@ -9,6 +11,7 @@ import httpx
 from pydantic import BaseModel, Field, ValidationError
 from tenacity import (
     AsyncRetrying,
+    RetryCallState,
     retry_if_exception_type,
     stop_after_attempt,
     wait_random_exponential,
@@ -112,11 +115,25 @@ def _tool_arguments(raw: str) -> dict[str, Any]:
 
 
 def _retry_delay(response: httpx.Response) -> float:
-    """Extra wait after a 429 when the provider says how long; bounded against bad headers."""
+    """Wait the provider asks for (seconds or HTTP-date); bounded against bad headers."""
+    value = response.headers.get("retry-after", "").strip()
     try:
-        return min(max(float(response.headers["retry-after"]), 0.0), 65.0)
-    except (KeyError, ValueError):
-        return 0.0
+        delay = float(value)
+    except ValueError:
+        try:
+            when = parsedate_to_datetime(value)
+        except (TypeError, ValueError):
+            return 0.0
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        delay = (when - datetime.now(UTC)).total_seconds()
+    return min(max(delay, 0.0), 65.0) if math.isfinite(delay) else 0.0
+
+
+class _RetryLater(TransientLLMError):
+    def __init__(self, code: str, delay: float):
+        super().__init__(code)
+        self.delay = delay
 
 
 def _provider_reason(response: httpx.Response) -> str:
@@ -140,9 +157,16 @@ class OpenAICompatibleProvider(LLMProvider):
     async def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
         key = self.settings.llm_api_key.get_secret_value()
         headers = {"Authorization": f"Bearer {key}"} if key else {}
+        backoff = wait_random_exponential(multiplier=self.settings.llm_retry_backoff_seconds, max=8)
+
+        def wait(state: RetryCallState) -> float:
+            # Only consulted before another attempt, so the final failure never sleeps.
+            error = state.outcome.exception() if state.outcome else None
+            return max(backoff(state), getattr(error, "delay", 0.0))
+
         async for attempt in AsyncRetrying(
             stop=stop_after_attempt(self.settings.llm_retry_attempts),
-            wait=wait_random_exponential(multiplier=self.settings.llm_retry_backoff_seconds, max=8),
+            wait=wait,
             retry=retry_if_exception_type(TransientLLMError),
             reraise=True,
         ):
@@ -160,10 +184,9 @@ class OpenAICompatibleProvider(LLMProvider):
                 except (httpx.TimeoutException, httpx.TransportError):
                     raise TransientLLMError("llm_unreachable") from None
                 if response.status_code == 429:
-                    await asyncio.sleep(_retry_delay(response))
-                    raise TransientLLMError("llm_rate_limited")
+                    raise _RetryLater("llm_rate_limited", _retry_delay(response))
                 if response.status_code >= 500:
-                    raise TransientLLMError("llm_unavailable")
+                    raise _RetryLater("llm_unavailable", _retry_delay(response))
                 if response.status_code in {401, 403}:
                     raise LLMError("llm_unauthorized")
                 if not response.is_success:

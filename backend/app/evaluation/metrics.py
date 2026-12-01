@@ -6,8 +6,8 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
 
-_GROUP = re.compile(r"\[(S\d+(?:\s*[,;]\s*S\d+)*)\]")
-_KEY = re.compile(r"S\d+")
+from app.tools.evidence.citation_manager import _GROUP, _comparable, _group_keys
+
 _URL = re.compile(r"https?://[^\s)>\]\"']+")
 _BIBLIOGRAPHY_HEADING = re.compile(r"^#+\s*(references|bibliography|sources)\b", re.IGNORECASE)
 _ENTRY = re.compile(r"^\W*\[S\d+\]")
@@ -36,12 +36,8 @@ def _squash(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
-def _comparable(url: str) -> str:
-    return url.rstrip(".,;:/").lower()
-
-
 def cited_keys(markdown: str) -> list[str]:
-    return [key for group in _GROUP.findall(markdown) for key in _KEY.findall(group)]
+    return [key for group in _GROUP.findall(markdown) for key in _group_keys(group)]
 
 
 def _claim_paragraphs(markdown: str) -> list[str]:

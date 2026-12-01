@@ -1,4 +1,5 @@
 import { ConnectionPanel } from '../components/ConnectionPanel'
+import { environmentLabel } from '../services/api'
 
 export default function System() {
   return (
@@ -10,7 +11,7 @@ export default function System() {
             System status<span className="heading-dot">.</span>
           </h1>
         </div>
-        <span className="outline-label">Development</span>
+        <span className="outline-label">{environmentLabel}</span>
       </header>
       <ConnectionPanel expanded />
     </>

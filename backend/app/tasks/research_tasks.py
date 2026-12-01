@@ -1,10 +1,12 @@
 import asyncio
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+from celery.exceptions import SoftTimeLimitExceeded
 from psycopg import OperationalError as PostgresOperationalError
-from sqlalchemy import Engine, and_, or_, select
+from sqlalchemy import Engine, delete, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -15,11 +17,20 @@ from app.graph.cli import configured_runner
 from app.graph.state import ResearchRequest, ResearchState, RunPolicy
 from app.graph.workflow import thread_config
 from app.llm.base import LLMError
+from app.models.accounts import AuthSession
 from app.models.research import ResearchSession
 from app.schemas.research import ResearchOptions
-from app.services.job_results import STAGE_EVENTS, attempt_row, finish_job, record_progress
-from app.services.research_jobs import add_event, publish_job
+from app.services.job_results import (
+    STAGE_EVENTS,
+    ArtifactError,
+    attempt_row,
+    finish_job,
+    record_progress,
+)
+from app.services.research_jobs import ACTIVE, add_event, publish_job
 from app.tasks.celery_app import celery_app
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -152,11 +163,23 @@ async def execute_job(engine: Engine, research_id: UUID, attempt: int) -> None:
                 await asyncio.to_thread(
                     commit_snapshot, engine, research_id, attempt, state, final=True
                 )
-            except LLMError as error:
+            except (LLMError, ArtifactError) as error:
                 await asyncio.to_thread(fail_job, engine, research_id, attempt, error.code)
             except ValueError:
                 await asyncio.to_thread(
                     fail_job, engine, research_id, attempt, "workflow_configuration_changed"
+                )
+            except SoftTimeLimitExceeded:
+                await asyncio.to_thread(
+                    fail_job, engine, research_id, attempt, "workflow_deadline_exceeded"
+                )
+            except (OperationalError, PostgresOperationalError):
+                raise
+            except Exception:
+                # Left running, the reconciler would redeliver the same crash every minute.
+                logger.exception("research.crashed", extra={"research_id": str(research_id)})
+                await asyncio.to_thread(
+                    fail_job, engine, research_id, attempt, "workflow_internal_error"
                 )
     except WorkflowBusy:
         return
@@ -194,20 +217,27 @@ def reconcile_research() -> None:
             jobs = list(
                 db.execute(
                     select(ResearchSession.id, ResearchSession.attempt)
-                    .where(
-                        or_(
-                            ResearchSession.status == "queued",
-                            and_(
-                                ResearchSession.status == "running",
-                                ResearchSession.updated_at < stale,
-                            ),
-                        ),
-                    )
+                    .where(ResearchSession.status.in_(ACTIVE), ResearchSession.updated_at < stale)
                     .order_by(ResearchSession.updated_at)
                     .limit(100)
                 )
             )
         for research_id, attempt in jobs:
             publish_job(research_id, attempt)
+    finally:
+        engine.dispose()
+
+
+@celery_app.task(
+    name="thinkmesh.purge_auth_sessions", ignore_result=True, soft_time_limit=45, time_limit=60
+)
+def purge_auth_sessions() -> None:
+    engine = create_database_engine(get_settings().database_url)
+    if engine is None:
+        return
+    try:
+        with Session(engine) as db, db.begin():
+            expired = AuthSession.refresh_expires_at <= datetime.now(UTC)
+            db.execute(delete(AuthSession).where(expired))
     finally:
         engine.dispose()

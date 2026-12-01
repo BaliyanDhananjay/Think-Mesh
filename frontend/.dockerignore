@@ -5,4 +5,4 @@ dist
 coverage
 tests
 scripts
-*.log
+*.log*.tsbuildinfo

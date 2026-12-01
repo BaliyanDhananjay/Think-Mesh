@@ -9,6 +9,14 @@ x-backend-environment: &backend-environment
   TAVILY_API_KEY: ${TAVILY_API_KEY:-}
   OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
   RESEARCH_CONTACT_EMAIL: ${RESEARCH_CONTACT_EMAIL:-}
+  PROVIDER_TIMEOUT_SECONDS: ${PROVIDER_TIMEOUT_SECONDS:-}
+  PROVIDER_RETRY_ATTEMPTS: ${PROVIDER_RETRY_ATTEMPTS:-}
+  RETRIEVAL_TIMEOUT_SECONDS: ${RETRIEVAL_TIMEOUT_SECONDS:-}
+  RETRIEVAL_MAX_BYTES: ${RETRIEVAL_MAX_BYTES:-}
+  RETRIEVAL_MAX_REDIRECTS: ${RETRIEVAL_MAX_REDIRECTS:-}
+  RETRIEVAL_MAX_PDF_PAGES: ${RETRIEVAL_MAX_PDF_PAGES:-}
+  RETRIEVAL_MIN_INTERVAL_SECONDS: ${RETRIEVAL_MIN_INTERVAL_SECONDS:-}
+  RETRIEVAL_MAX_CRAWL_DELAY_SECONDS: ${RETRIEVAL_MAX_CRAWL_DELAY_SECONDS:-}
   LLM_PROVIDER: ${LLM_PROVIDER:-}
   LLM_API_KEY: ${LLM_API_KEY:-}
   LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
@@ -16,6 +24,7 @@ x-backend-environment: &backend-environment
   EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
   LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-}
   LLM_RETRY_ATTEMPTS: ${LLM_RETRY_ATTEMPTS:-}
+  LLM_RETRY_BACKOFF_SECONDS: ${LLM_RETRY_BACKOFF_SECONDS:-}
   LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-}
   LLM_TEMPERATURE: ${LLM_TEMPERATURE:-}
   LLM_TOKEN_LIMIT_PARAM: ${LLM_TOKEN_LIMIT_PARAM:-}
@@ -26,8 +35,21 @@ x-backend-environment: &backend-environment
   RESEARCH_STAGE_TIMEOUT_SECONDS: ${RESEARCH_STAGE_TIMEOUT_SECONDS:-}
   RESEARCH_RUN_TIMEOUT_SECONDS: ${RESEARCH_RUN_TIMEOUT_SECONDS:-}
   RESEARCH_MAX_TOKENS: ${RESEARCH_MAX_TOKENS:-}
+  RESEARCH_MAX_ACTIVE_PER_USER: ${RESEARCH_MAX_ACTIVE_PER_USER:-}
+  REVIEW_QUALITY_THRESHOLD: ${REVIEW_QUALITY_THRESHOLD:-}
+  EVIDENCE_CHUNK_CHARS: ${EVIDENCE_CHUNK_CHARS:-}
   EVIDENCE_MAX_CHUNKS_PER_SOURCE: ${EVIDENCE_MAX_CHUNKS_PER_SOURCE:-}
   EVIDENCE_MAX_ITEMS_PER_SOURCE: ${EVIDENCE_MAX_ITEMS_PER_SOURCE:-}
+  # Trust X-Forwarded-For only from private networks (the frontend proxy and any TLS proxy
+  # in front of it), so per-client rate limits see the real client address.
+  FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
 
 services:
   postgres:
@@ -47,6 +69,7 @@ services:
       retries: 10
       start_period: 10s
     restart: unless-stopped
+    <<: *logging
 
   redis:
     image: redis:7-alpine
@@ -64,6 +87,7 @@ services:
       timeout: 5s
       retries: 10
     restart: unless-stopped
+    <<: *logging
 
   backend:
     build:
@@ -88,6 +112,7 @@ services:
       start_period: 15s
     init: true
     restart: unless-stopped
+    <<: *logging
 
   worker:
     build:
@@ -96,7 +121,7 @@ services:
     environment: *backend-environment
     volumes:
       - ./backend/storage:/app/storage
-    command: ["celery", "-A", "app.tasks.celery_app:celery_app", "worker", "--loglevel=INFO", "--concurrency=2", "--hostname=worker@%h", "--beat", "--schedule=/tmp/thinkmesh-celerybeat"]
+    command: ["celery", "-A", "app.tasks.celery_app:celery_app", "worker", "--loglevel=INFO", "--concurrency=2", "--hostname=worker@%h"]
     depends_on:
       backend:
         condition: service_healthy
@@ -113,6 +138,23 @@ services:
     init: true
     stop_grace_period: 30s
     restart: unless-stopped
+    <<: *logging
+
+  # The scheduler must run as exactly one instance; workers can be scaled independently.
+  beat:
+    build:
+      context: ./backend
+    image: thinkmesh-backend:local
+    environment: *backend-environment
+    command: ["celery", "-A", "app.tasks.celery_app:celery_app", "beat", "--loglevel=INFO", "--schedule=/tmp/thinkmesh-celerybeat"]
+    depends_on:
+      backend:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    init: true
+    restart: unless-stopped
+    <<: *logging
 
   tests:
     profiles: ["test"]
@@ -144,6 +186,7 @@ services:
       retries: 5
     init: true
     restart: unless-stopped
+    <<: *logging
 
 volumes:
   postgres_data:

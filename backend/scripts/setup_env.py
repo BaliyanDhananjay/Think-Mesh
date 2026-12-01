@@ -42,14 +42,12 @@ def create_local_env(target: Path) -> bool:
         "BACKEND_PORT": str(backend_port),
         "FRONTEND_PORT": str(frontend_port),
         "FRONTEND_URL": f"http://localhost:{frontend_port}",
-        "BACKEND_URL": f"http://localhost:{backend_port}",
         "VITE_API_BASE_URL": "/api/v1",
         "LLM_PROVIDER": "",
         "LLM_API_KEY": "",
         "LLM_MODEL": "",
         "EMBEDDING_MODEL": "",
         "TAVILY_API_KEY": "",
-        "JWT_SECRET": secrets.token_urlsafe(48),
     }
     descriptor = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     os.close(descriptor)

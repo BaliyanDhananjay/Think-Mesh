@@ -2,7 +2,7 @@
 
 ## Scope
 
-Six agents, a provider-independent LLM layer, evidence extraction, and a citation manager. They are plain async components with typed inputs and outputs. LangGraph orchestration, persistence, and job execution come in Phases 4 and 5, so nothing here calls them yet. Everything was tested with a scripted fake LLM. **No real model has been called**; the live tests in `tests/test_llm_live.py` skip until `LLM_PROVIDER` and `LLM_MODEL` are set.
+Six agents, a provider-independent LLM layer, evidence extraction, and a citation manager. They are plain async components with typed inputs and outputs; the LangGraph workflow (`app/graph`) orchestrates them and the Celery worker runs it. Unit tests use a scripted fake LLM; the live tests in `tests/test_llm_live.py` are opt-in with `THINKMESH_PROVIDER_SMOKE=1`.
 
 ## LLM layer
 

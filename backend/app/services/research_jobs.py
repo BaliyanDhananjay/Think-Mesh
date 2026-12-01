@@ -3,10 +3,11 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4, uuid5
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.models.accounts import User
 from app.models.research import ProgressEvent, ResearchSession
 from app.schemas.jobs import ResearchCreate
 
@@ -47,15 +48,36 @@ def add_event(db: Session, job: ResearchSession, key: str, kind: str, **summary)
     )
 
 
+def ensure_capacity(db: Session, owner: UUID, max_active: int) -> None:
+    # Locking the account row serialises one user's submissions, so the count stays exact.
+    db.execute(select(User.id).where(User.id == owner).with_for_update())
+    active = db.scalar(
+        select(func.count())
+        .select_from(ResearchSession)
+        .where(ResearchSession.user_id == owner, ResearchSession.status.in_(ACTIVE))
+    )
+    if active >= max_active:
+        raise HTTPException(429, "research_limit_reached")
+
+
 def create_job(
     db: Session,
     owner: UUID,
     payload: ResearchCreate,
     key: str,
+    max_active: int,
 ) -> ResearchSession:
     identifier = uuid4()
     title = payload.title or payload.query[:200]
     options = payload.options.model_dump(mode="json")
+    replay = db.scalar(
+        select(ResearchSession.id).where(
+            ResearchSession.user_id == owner,
+            ResearchSession.idempotency_key == key,
+        )
+    )
+    if replay is None:
+        ensure_capacity(db, owner, max_active)
     inserted = db.scalar(
         insert(ResearchSession)
         .values(
@@ -98,12 +120,13 @@ def cancel_job(db: Session, job: ResearchSession) -> None:
     db.commit()
 
 
-def retry_job(db: Session, job: ResearchSession) -> None:
+def retry_job(db: Session, job: ResearchSession, max_active: int) -> None:
     if job.status == "queued" and job.attempt > 1:
         db.commit()
         return
     if job.status not in RETRIABLE or job.attempt >= MAX_ATTEMPTS:
         raise HTTPException(409, "research_not_retriable")
+    ensure_capacity(db, job.user_id, max_active)
     job.attempt += 1
     job.workflow_id = workflow_id(job.id, job.attempt)
     job.status, job.cancel_requested, job.completed_at, job.error_code = "queued", False, None, None

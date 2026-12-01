@@ -10,6 +10,7 @@ from app.schemas.auth import Credentials, RefreshRequest, ResearchSettingsView, 
 from app.services.auth_service import (
     ActiveSession,
     auth_rate_limit,
+    hash_password,
     hasher,
     rotate_tokens,
     token_digest,
@@ -26,7 +27,7 @@ router = APIRouter(prefix="/auth", tags=["authentication"])
 def register(payload: Credentials, db: Database) -> User:
     user = User(
         email=payload.email.casefold(),
-        password_hash=hasher.hash(payload.password.get_secret_value()),
+        password_hash=hash_password(payload.password.get_secret_value()),
     )
     db.add(user)
     try:
@@ -39,11 +40,15 @@ def register(payload: Credentials, db: Database) -> User:
 
 @router.post("/login", dependencies=[Depends(auth_rate_limit)])
 def login(payload: Credentials, db: Database) -> TokenPair:
+    password = payload.password.get_secret_value()
     user = db.scalar(select(User).where(User.email == payload.email.casefold()))
-    if not verify_password(user, payload.password.get_secret_value()) or user is None:
+    stored = user.password_hash if user else None
+    # Return the pooled connection while the deliberately slow hash check runs.
+    db.rollback()
+    if not verify_password(stored, password) or user is None:
         raise unauthorized()
-    if hasher.check_needs_rehash(user.password_hash):
-        user.password_hash = hasher.hash(payload.password.get_secret_value())
+    if hasher.check_needs_rehash(stored):
+        user.password_hash = hash_password(password)
         user.updated_at = datetime.now(UTC)
     db.execute(
         delete(AuthSession).where(

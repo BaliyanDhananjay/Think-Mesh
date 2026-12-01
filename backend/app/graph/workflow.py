@@ -35,7 +35,7 @@ STAGES = {
     "verify_claims": ("evaluate_verification",),
     "evaluate_verification": ("additional_research", "generate_report", "save_report"),
     "additional_research": ("extract_evidence",),
-    "generate_report": ("review_report",),
+    "generate_report": ("review_report", "save_report"),
     "review_report": ("evaluate_report",),
     "evaluate_report": ("generate_report", "save_report"),
     "save_report": (END,),
@@ -44,7 +44,11 @@ STAGES = {
 
 def _route(stage: str):
     def route(state: ResearchState) -> str:
-        if state["workflow_status"] in {WorkflowStatus.FAILED, WorkflowStatus.CANCELLED}:
+        status = state["workflow_status"]
+        # A failed revision keeps the earlier reviewed version rather than discarding it.
+        if status == WorkflowStatus.FAILED and stage == "generate_report":
+            return "save_report" if state.get("report_status") else "handle_failure"
+        if status in {WorkflowStatus.FAILED, WorkflowStatus.CANCELLED}:
             return "handle_failure"
         if stage == "evaluate_verification":
             return after_verification(state)

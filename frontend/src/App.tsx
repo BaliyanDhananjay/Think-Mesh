@@ -23,6 +23,8 @@ import {
 } from 'react-router-dom'
 import { useWorkspace } from './store/workspace'
 import { useAccount } from './hooks/useSession'
+import { ErrorBoundary } from './components/ErrorBoundary'
+import { environmentLabel } from './services/api'
 import Access from './pages/Access'
 import NewResearch from './pages/NewResearch'
 import Settings from './pages/Settings'
@@ -77,7 +79,7 @@ export default function App() {
           <span className="workspace-avatar">T</span>
           <div>
             <strong>Personal workspace</strong>
-            <span>Local development</span>
+            <span>{environmentLabel}</span>
           </div>
           <ChevronRight size={15} />
         </div>
@@ -113,7 +115,7 @@ export default function App() {
             <span className="build-number">06</span>
             <div>
               <strong>Research workspace</strong>
-              <span>Development build</span>
+              <span>{environmentLabel} build</span>
             </div>
           </div>
           <button
@@ -144,7 +146,7 @@ export default function App() {
           </div>
           <div className="topbar-right">
             <span className="environment-badge">
-              <span /> Development
+              <span /> {environmentLabel}
             </span>
             {user ? (
               <Link
@@ -162,62 +164,69 @@ export default function App() {
           </div>
         </div>
         <main id="main" className="main-content">
-          <Routes>
-            <Route path="/" element={<Workspace key={user?.id ?? 'guest'} />} />
-            <Route path="/system" element={<System />} />
-            <Route path="/sign-in" element={<Access key="login" />} />
-            <Route
-              path="/register"
-              element={<Access key="register" register />}
-            />
-            <Route
-              path="/settings"
-              element={
-                <Private>
-                  <Settings />
-                </Private>
-              }
-            />
-            <Route
-              path="/research"
-              element={
-                <Private>
-                  <Workspace history key={user?.id} />
-                </Private>
-              }
-            />
-            <Route
-              path="/research/new"
-              element={
-                <Private>
-                  <NewResearch />
-                </Private>
-              }
-            />
-            <Route
-              path="/research/:id"
-              element={
-                <Private>
-                  <Suspense fallback={<p role="status">Loading session...</p>}>
-                    <ResearchDetail />
-                  </Suspense>
-                </Private>
-              }
-            />
-            <Route
-              path="*"
-              element={
-                <div className="not-found">
-                  <span className="eyebrow">404</span>
-                  <h1>Page not found.</h1>
-                  <Link to="/">
-                    <ArrowLeft size={16} /> Back to workspace{' '}
-                    <ArrowUpRight size={16} />
-                  </Link>
-                </div>
-              }
-            />
-          </Routes>
+          <ErrorBoundary key={location.pathname}>
+            <Routes>
+              <Route
+                path="/"
+                element={<Workspace key={user?.id ?? 'guest'} />}
+              />
+              <Route path="/system" element={<System />} />
+              <Route path="/sign-in" element={<Access key="login" />} />
+              <Route
+                path="/register"
+                element={<Access key="register" register />}
+              />
+              <Route
+                path="/settings"
+                element={
+                  <Private>
+                    <Settings />
+                  </Private>
+                }
+              />
+              <Route
+                path="/research"
+                element={
+                  <Private>
+                    <Workspace history key={user?.id} />
+                  </Private>
+                }
+              />
+              <Route
+                path="/research/new"
+                element={
+                  <Private>
+                    <NewResearch />
+                  </Private>
+                }
+              />
+              <Route
+                path="/research/:id"
+                element={
+                  <Private>
+                    <Suspense
+                      fallback={<p role="status">Loading session...</p>}
+                    >
+                      <ResearchDetail />
+                    </Suspense>
+                  </Private>
+                }
+              />
+              <Route
+                path="*"
+                element={
+                  <div className="not-found">
+                    <span className="eyebrow">404</span>
+                    <h1>Page not found.</h1>
+                    <Link to="/">
+                      <ArrowLeft size={16} /> Back to workspace{' '}
+                      <ArrowUpRight size={16} />
+                    </Link>
+                  </div>
+                }
+              />
+            </Routes>
+          </ErrorBoundary>
         </main>
       </div>
     </div>

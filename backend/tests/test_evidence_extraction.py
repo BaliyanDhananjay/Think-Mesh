@@ -159,10 +159,17 @@ async def test_a_slow_model_call_is_skipped_with_a_warning():
     assert "timed out" in result.warnings[0]
 
 
-async def test_a_refusal_is_not_swallowed():
-    _, tool = extractor(LLMRefusalError("llm_refusal"))
-    with pytest.raises(LLMRefusalError):
-        await tool.extract([make_source("Sa1", TEXT)], OBJECTIVE)
+async def test_a_refused_chunk_is_skipped_without_losing_other_sources():
+    passage = "Graph neural networks represent molecules as graphs of atoms and bonds."
+    _, tool = extractor(LLMRefusalError("llm_refusal"), {"items": [item(passage)]})
+    result = await tool.extract([make_source("Sa1", TEXT), make_source("Sb2", TEXT)], OBJECTIVE)
+    assert [evidence.source_id for evidence in result.evidence] == ["Sb2"]
+    assert result.warnings == ["Sa1: llm_refusal"]
+
+
+def test_a_final_chunk_inside_the_previous_overlap_is_not_sent():
+    text = "x" * 11_700
+    assert [len(chunk) for chunk in _chunks(text, 6000, 200, 5)] == [6000, 5900]
 
 
 async def test_source_text_is_isolated_as_untrusted_data():

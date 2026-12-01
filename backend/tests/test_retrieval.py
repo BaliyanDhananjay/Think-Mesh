@@ -103,6 +103,57 @@ async def test_robots_disallow_prevents_document_request():
     assert len(requests) == 1
 
 
+@pytest.mark.parametrize("status", [401, 403, 410])
+async def test_an_unavailable_robots_file_places_no_restriction(status):
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(status)
+        return httpx.Response(200, text="Original text", headers={"Content-Type": "text/plain"})
+
+    async with DocumentFetcher(
+        settings(), resolver=public_resolver(), transport=httpx.MockTransport(handler)
+    ) as fetcher:
+        assert (await fetcher.fetch("https://example.org/paper")).text == "Original text"
+
+
+async def test_robots_rules_still_apply_when_the_file_is_oversized():
+    robots = "User-agent: *\nDisallow: /private\n" + "# padding\n" * 100_000
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text=robots)
+        return httpx.Response(200, text="Original text", headers={"Content-Type": "text/plain"})
+
+    async with DocumentFetcher(
+        settings(), resolver=public_resolver(), transport=httpx.MockTransport(handler)
+    ) as fetcher:
+        assert (await fetcher.fetch("https://example.org/open")).text == "Original text"
+        with pytest.raises(RetrievalError, match="robots_denied"):
+            await fetcher.fetch("https://example.org/private/paper")
+
+
+async def test_robots_server_errors_still_block_the_site():
+    async with DocumentFetcher(
+        settings(),
+        resolver=public_resolver(),
+        transport=httpx.MockTransport(lambda request: httpx.Response(503)),
+    ) as fetcher:
+        with pytest.raises(RetrievalError, match="robots_unavailable"):
+            await fetcher.fetch("https://example.org/paper")
+
+
+def test_nul_characters_are_removed_and_titles_are_tidied():
+    assert extract_document(b"abc\x00def text", "text/plain").text == "abcdef text"
+    html = extract_document(
+        b"<html><head><title>  T\x00itle\n  with   space " + b"x" * 400 + b"</title></head>"
+        b"<body><article><p>Readable paragraph of original content here.</p></article></body>"
+        b"</html>",
+        "text/html",
+    )
+    assert html.title.startswith("Title with space x")
+    assert len(html.title) <= 300 and "\x00" not in html.title
+
+
 async def test_cookies_are_not_forwarded_between_sites_sharing_an_ip():
     def handler(request):
         assert "cookie" not in request.headers

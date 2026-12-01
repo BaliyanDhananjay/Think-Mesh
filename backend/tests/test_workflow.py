@@ -35,7 +35,7 @@ def make_workflow(
 ):
     config = settings(**options)
     scripted = ScriptedProvider(*replies)
-    budgeted = BudgetedProvider(scripted, config.llm_max_output_tokens, 1)
+    budgeted = BudgetedProvider(scripted, config.llm_max_output_tokens)
     service = AsyncMock()
     service.providers = [object()]
     sources = [make_source("source-a", PASSAGE)] if sources is None else sources
@@ -147,6 +147,31 @@ async def test_additional_research_rechecks_claims_and_preserves_a_global_source
     assert retry.args[1].max_sources == 7
 
 
+async def test_a_source_without_evidence_is_not_extracted_again():
+    runner, provider, service = make_workflow(
+        plan_payload(),
+        {"items": []},
+        extraction(),
+        analysis_payload(),
+        verification_payload(judgement()),
+        draft_payload(),
+        review_payload(),
+    )
+    service.collect.side_effect = [
+        CollectionResult(
+            sources=[make_source("first", PASSAGE)], provider_failures=[], search_requests=1
+        ),
+        CollectionResult(
+            sources=[make_source("second", PASSAGE)], provider_failures=[], search_requests=1
+        ),
+    ]
+    state = await runner.start(request_for_run(), RunPolicy())
+    assert state["workflow_status"] == "completed", state["errors"]
+    assert state["extracted_source_ids"] == ["first", "second"]
+    prompts = [call[-1].content for call in provider.calls]
+    assert sum("label=source_first>>>" in prompt for prompt in prompts) == 1
+
+
 async def test_insufficient_evidence_cannot_be_approved_by_reviewer():
     replies = successful_replies()
     replies[3] = verification_payload(judgement(status="INSUFFICIENT_EVIDENCE"))
@@ -194,6 +219,44 @@ async def test_review_revisions_stop_at_two():
     assert state["revision_count"] == 2
 
 
+async def test_a_failed_revision_keeps_the_reviewed_earlier_report():
+    replies = [
+        *successful_replies()[:5],
+        review_payload(quality_score=0.2),
+        LLMError("llm_unavailable"),
+    ]
+    runner, _, _ = make_workflow(*replies)
+    state = await runner.start(request_for_run(), RunPolicy())
+    assert state["workflow_status"] == "needs_human_review", state["errors"]
+    assert state["report"]["version"] == 1
+    assert state["report"]["quality_score"] == 0.2
+    assert state["errors"] == [{"stage": "generate_report", "code": "llm_unavailable"}]
+
+
+async def test_a_revision_past_the_run_deadline_still_saves_the_earlier_report(monkeypatch):
+    class Tomorrow(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + timedelta(days=1)
+
+    async def overrun():
+        monkeypatch.setattr("app.graph.nodes.datetime", Tomorrow)
+        return LLMError("llm_unavailable")
+
+    replies = [*successful_replies()[:5], review_payload(quality_score=0.2), overrun]
+    runner, _, _ = make_workflow(*replies)
+    state = await runner.start(request_for_run(), RunPolicy())
+    assert state["workflow_status"] == "needs_human_review", state["errors"]
+    assert state["report"]["version"] == 1
+
+
+async def test_a_first_draft_failure_still_fails_the_run():
+    runner, _, _ = make_workflow(*successful_replies()[:4], LLMError("llm_unavailable"))
+    state = await runner.start(request_for_run(), RunPolicy())
+    assert state["workflow_status"] == "failed"
+    assert "report" not in state
+
+
 async def test_provider_failure_has_a_sanitized_terminal_status():
     runner, _, _ = make_workflow(LLMError("llm_unavailable"))
     state = await runner.start(request_for_run(), RunPolicy())
@@ -217,6 +280,16 @@ async def test_stage_timeout_is_distinct_from_cancellation():
     state = await runner.start(request_for_run(), RunPolicy(stage_timeout_seconds=0.05))
     assert state["workflow_status"] == "failed"
     assert state["errors"][-1]["code"] == "workflow_stage_timeout"
+
+
+async def test_a_failing_cancellation_check_does_not_fail_the_run():
+    async def unreachable(identifier):
+        await asyncio.sleep(0.02)
+        raise ConnectionError("database restarted")
+
+    runner, _, _ = make_workflow(*successful_replies(), cancelled=unreachable)
+    state = await runner.start(request_for_run(), RunPolicy())
+    assert state["workflow_status"] == "completed", state["errors"]
 
 
 async def test_cancel_stops_an_active_stage_and_checkpoints_terminal_status():
